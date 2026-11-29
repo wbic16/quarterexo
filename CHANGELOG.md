@@ -1,3 +1,104 @@
+## v1.8.3 — 2026-11-20 (the host line)
+
+Motivating finding — the 2026-11-20 evaluation of 2026-11-19
+(EVALUATIONS.md, 2026-11-20 section): the login-only-to-edit
+coordinator completed its entire ship (phext-lattice PR #79:
+commit, push, PR, merge, deploy) and then died on a runtime
+transport timeout having recorded none of it, on the Muse
+VM at the tight end of its envelope — and the plan qexo
+emits takes that host's exact snapshot (1-minute load,
+MemAvailable) and prints it as two raw numbers with no
+judgment. The disk currency carries a gate, a relief line,
+a forecast, and an input check; the CPU and RAM currencies
+— the two that were actually pressured — carried no verdict
+at all, on the one host in the fleet (1.5 shared CPUs, a
+few hundred MB of headroom, ~2-hour replacement cadence)
+where that pressure is a standing condition.
+
+What v1.8.3 does (one change: the plan judges its host):
+
+- `src/plan.rs`: new pure `host_line(avail_mb, load1,
+  cores)` — load is judged PER CORE (pressure at 1.00/core,
+  saturated at 2.00/core), never as an absolute number:
+  the v1.0.2 lesson (one machine's thresholds worn on
+  another) applies to load exactly as it did to bytes.
+  RAM headroom is judged against the fleet's observed
+  envelope (tight under 600 MB available, critical under
+  300 MB — the evaluation series' band: 342 MB on the
+  2026-11-08 EDQUOT night, 426–875 MB typical on the VM,
+  tens of GB on ranch hosts, where the same absolute
+  headroom is what the NEXT resident would consume).
+  A snapshot that was never taken (0 load, 0 MB) and a
+  missing core count each degrade to "unmeasured" with
+  the reason named — a judgment is never invented.
+- The host's core count arrives as a value in
+  `GateInputs` (new `cores` field; the caller reads
+  `available_parallelism`, as the telemetry path already
+  does), following the roster/draw-seed pattern.
+  `PlanData` carries `host_line`; `render` prints it as
+  the plan's `cpu/ram:` line in place of the raw snapshot;
+  `plan_cmd` receipts it as the plan record's `host`
+  field (src/core.rs), beside the relief and input-check
+  fields. The line names; it does not alter placements —
+  gating on host pressure is a recorded future candidate,
+  the same discipline as the input check.
+- Tests: tonight's real VM snapshot reproduced (467 MB,
+  load 2.34, 2 cores → PRESSURE at 1.17/core, RAM TIGHT);
+  a ranch snapshot reads clear (23,671 MB, load 0.01,
+  16 cores); a saturated + critical case; both
+  unmeasured degradations; the plan carries the line and
+  the render prints it. Version: Cargo 1.8.2 → 1.8.3;
+  VERSION v1.8.3 (PLAN_VERSION derives, per v1.7.2).
+  No other behavior changes.
+
+## v1.8.2 — 2026-11-19 (the input check)
+
+Motivating finding — the 2026-11-19 evaluation of 2026-11-18
+(EVALUATIONS.md, 2026-11-19 section): the day's largest
+inference cost was a label trusted over its content — the
+ietf.phext corpus's reference extractor labelled the
+newest-format RFCs "parsed" while extracting zero edges
+from them (a Table-of-Contents line parsed as the
+References heading, from ~RFC 8750 on), and the composition
+proceeded on the label until a downstream audit caught it
+and the corpus was rebuilt. qexo's own disk inputs have
+the same failure shapes, unguarded: the caller's history
+read defaults an unparseable telemetry field to zero, so a
+corrupt scroll enters the series as a reading of 0 files
+and 0.00 GB; a state restore or a cross-node merge can
+leave the series out of order, two readings claiming one
+day, or the current reading older than the series' newest
+— and the plan judged all of it as a live, coherent
+picture, silently.
+
+What v1.8.2 does (one change: the plan checks its inputs):
+
+- `src/plan.rs`: new pure `input_check(current, history)`
+  — names, in one line: a current reading that itself
+  carries no measurement (0 files, 0.00 GB used); a current
+  reading older than the series' newest; readings inside
+  the series carrying no measurement, with their count; a
+  series out of order, or two readings claiming one day
+  with different numbers; and, when there is no series, that
+  the plan judges a single unrecorded reading. When nothing
+  fires: "ok — series ordered, current reading is the
+  newest, every reading carries a measurement". Dates are
+  named via a new `civil_from_days` beside its inverse.
+- `PlanData` carries `input_check`; `render` prints an
+  `inputs:` line under the forecast; `plan_cmd` receipts
+  the same text as the plan record's `input check` field
+  (src/core.rs), beside the relief field v1.8.1 added.
+- The check names; it does not alter any verdict. Gating
+  placements on a split picture is a recorded future
+  candidate, not silently folded in.
+- Tests: 161/161 on aletheia-core (1 new: the clean
+  2026-11-17→18 series reads ok; a superseded current, an
+  empty reading in the series, an empty current, an
+  out-of-order seam, a conflicting duplicate day, and the
+  no-series case are each named). Version: Cargo
+  1.8.1 → 1.8.2; VERSION v1.8.2 (PLAN_VERSION derives,
+  per v1.7.2). No other behavior changes.
+
 ## v1.8.1 — 2026-11-18 (the relief line)
 
 Motivating finding — the 2026-11-18 evaluation of 2026-11-17
