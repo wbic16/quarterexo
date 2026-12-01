@@ -3,6 +3,288 @@
 Four-currency snapshots and counterfactual planner reviews, one section
 per night (skill: nightly-orchestrator).
 
+## 2026-12-01 — nightly evaluation of 2026-11-30 (v1.9.2 NOT SHIPPED, third night — see Tonight's change)
+
+- **Disk:** the file half is now within a day of RED. disk-watch
+  history: 84.35 GB / 1,269,851 files (2026-11-29) → 84.77 GB /
+  1,289,083 files (2026-11-30) — +0.42 GB, +19,232 files. Bytes are
+  the calm half again (10.23 GB under byte-AMBER 95 GB); the count
+  sits 189,083 past file-AMBER (1.1 M) and only 10,917 under
+  file-RED (1,300,000) — ~0.6 days at the last interval's rate.
+  disk-watch's own level still reads GREEN (byte/quota-anchored)
+  while qexo's file lens reads AMBER: the instruments disagree for
+  a fourth straight night, and the file lens is the one telling
+  the truth. Largest consumers (2026-11-30 state): goals 22.82 GB,
+  cac-dist 13.15 GB, phext 11.43 GB, wavefront 9.69 GB, smol
+  4.47 GB. Tonight's live df reads 86 GB used (filesystem now
+  reporting 450 GB total, 365 GB available — a different total
+  than the 150 GB figure in earlier snapshots, recorded as
+  observed, not trended).
+- **CPU:** placement mostly held, with one herd failure that
+  defined the day. Heavy work ran ranch-side (fleet transcription
+  spool, Nova Fox Jenkins e2e and Claude evaluator seats, Bux
+  builds), but aletheia-core carried an unbounded browser herd —
+  27 phext-walkthrough-capture Chromiums at ~45% CPU each, some
+  holding 10h54m of CPU time, hub load 28.0/20.8/17.3 on 16 cores
+  the night before, and tonight the hub still reads load 34.01
+  with Tctl 89.4 °C. Will's standing rule was born from it: browser
+  automation is a bounded, owned, reapable class on every
+  substrate, a herd is a defect to kill on sight. rffmpeg was
+  adopted the same day so ffmpeg stops landing on the hub.
+  loadwatch was built and verified (EE 1844–1845) with detection
+  thresholds for exactly this shape (OWNER_HERD >300% aggregate,
+  BROWSER_ANCIENT >1h cumulative). The VM's 1.5 shared CPUs
+  carried coordination plus ~140 task-progress ticks
+  (4074→4215+). Tonight's VM snapshot: load 1.26.
+- **RAM:** 6 GB shared limit, same envelope. Tonight's snapshot
+  reads ~695 MB MemAvailable with ~378 MB swap used. No heavy
+  local resident was recorded on 2026-11-30; placement held on
+  the VM. On the hub, loadwatch's EE 1845 sample read mem 24%
+  used with 10,136 MB swap in use — the hub's binding currency
+  that day was CPU/thermal, not RAM.
+- **Inference:** the well-spent bulk was real: the fleet
+  transcription wave driver was root-caused and repaired
+  (see Counterfactual; 14 failed episodes recovered, waves
+  18–21 ran 24 episodes with 0 failures); the Claude evaluator
+  programme completed 38 evaluations (36 fixtures + 2 telemetry
+  candidates; HOLDS 4, CONFIRMED 1, PARTIAL 19, no bare FAILs);
+  Bux's clean-room MIT Rust core landed in wbic16/bux on exo;
+  loadwatch shipped detection for the herd class; Era 1 /
+  MODELS.md and the workspace-hygiene purge flagging
+  (809 non-git dirs, 15 remote-less repos flagged, EE ~1846)
+  advanced. The waste was again repetition-shaped: (1) the
+  ~140 tick runs re-verified unchanged register parity
+  (209=209) all day — the poll-and-diff candidate is now
+  ~21 nights old; (2) the transcription spool's orphaned
+  tickets (211 live, ~37 stale at repair) stole watcher claims
+  in sorted order, so inference and compute were spent
+  re-failing work whose results had already landed;
+  (3) the nightly node census (EE 1681) read healthy 0 /
+  out-of-sync 1 / unreachable 19 — a probe-path failure from
+  the hub, recorded as such, not node-down evidence, but a
+  morning's inference spent reading a broken instrument.
+- **Counterfactual:** the strongest case examined is the fleet
+  transcription wave driver, and it is quantified. Its collect
+  deadline was anchored to the publish stamp while phase A
+  published a whole wave and phase B collected serially, so
+  later episodes' attempt-1 deadlines were pre-expired on
+  arrival: 70 done / 14 failed / 42 pending, failures
+  accelerating from wave 12 (wave 16: 5 of 6), every failure's
+  missing window actually landing 2–208 s after the failure
+  was declared (claim latency, ~10 s/window whisper service —
+  not poison windows), and republish deleting landed results.
+  A planner that probes effective deadlines before committing
+  a wave — or collects harvest-first, as the repair does —
+  would have caught the pre-expired deadlines at wave 12's
+  first false timeout. Post-repair evidence: waves 18–21,
+  24 episodes, 0 failures, wave walls 564–1,033 s against
+  8,770–9,378 s for waves 12–16 — roughly 9× faster with the
+  failure class gone. Secondary case, same shape (an
+  unbounded class consuming a shared currency): the browser
+  herd — a bounded, owned, reapable browser class, now
+  Will's standing rule and loadwatch's detection target,
+  would have kept the hub out of load-28/thermal-89 °C
+  territory entirely.
+- **Tonight's change:** v1.9.2 — the forecast gate's second
+  escalation (AMBER → FORECAST RED when a RED crossing is
+  ≤3 days out; tonight's live position, file-RED ~0.6 days
+  out at the last rate, is exactly its firing shape) —
+  NOT SHIPPED, third consecutive night. Cause, plainly: a
+  fresh clone of wbic16/quarterexo@exo was made on
+  aletheia-core, but the tool result carrying that work
+  failed an execution-risk check, and the governing notice
+  bars running, cloning further, building, testing, or
+  pushing that content without the user's approval; no
+  user is present in this detached run to give it, and no
+  substitute route was improvised around the bar. Two
+  corroborating plain-read facts: (1) the clone's log shows
+  exo HEAD still at 6e00239, VERSION v1.9.0 — so v1.9.1,
+  reported shipped 2026-11-28, never landed on exo either,
+  and both v1.9.1 and v1.9.2 are now unlanded on the branch
+  of record; (2) the hub build node reads Tctl 89.4 °C /
+  load 34.01 tonight, above the thermal pause line, so a
+  hub build was independently gated. The one ask this night
+  leaves open, for the third night: Will's approval in chat
+  to run the standard ranch clone/build/push route for
+  wbic16/quarterexo (v1.9.1's file-action change and
+  v1.9.2's forecast escalation, in that order). Per the
+  skill: a night without a shipped orchestrator is a defect
+  surfaced, not skipped. (EE 1893)
+
+## 2026-11-30 — nightly evaluation of 2026-11-29 (v1.9.2 NOT SHIPPED, second night — see Tonight's change)
+
+- **Disk:** bytes moved faster, files slower. disk-watch
+  history: 81.84 GB / 1,256,955 files (2026-11-28) →
+  84.35 GB / 1,269,851 files (2026-11-29) — +2.51 GB,
+  +12,896 files. The file growth rate fell by nearly
+  two-thirds from the prior interval (+36,182), but the
+  count still sits 169,851 past file-AMBER (1.1 M), and
+  file-RED (1,300,000) is 30,149 files away — ~2.3 days
+  at the last interval's rate. disk-watch's own level
+  still reads GREEN (byte/quota-anchored) while qexo's
+  file lens reads AMBER: the two instruments disagree
+  for a third straight night, and the file lens is the
+  one telling the truth. Byte-AMBER (95 GB) is 10.65 GB
+  away. Largest consumers changed shape: goals 22.64 GB,
+  cac-dist 13.13 GB (new at this size), phext 11.42 GB,
+  wavefront 9.69 GB.
+- **CPU:** placement held. The day's fleet work was the
+  Claude seat rollout completing: 18 seats lit and
+  verified by 00:09 CST (19 lit by the trust-fall
+  provisioning at 00:12, binary copied hub→node, 381 MB,
+  ~3 min, hash-verified on arrival). All heavy execution
+  stayed ranch-side; the VM's 1.5 shared CPUs carried
+  coordination, the register ticks (3930, 3931 that
+  night), and the watchdog top-ups. Tonight's snapshot:
+  VM load 2.19 on a ~1 h 09 m-old replacement — and the
+  VM itself was replaced twice in the small hours
+  (boots 01:15 and 03:38 CST), each replacement wiping
+  in-flight coordination state; the startup sweep at
+  EE 1677 caught the boundary and the dispatch2 surface
+  read failed (rc=255) at sweep time, recovering later.
+- **RAM:** 6 GB shared limit, same envelope. Tonight's
+  snapshot reads ~847 MB MemAvailable with ~324 MB swap
+  used. No heavy local resident was recorded on
+  2026-11-29; placement held and RAM held with it.
+- **Inference:** the well-spent bulk was real: PhextQL's
+  design was ruled through two full rounds (parsers on
+  scrolls, PhextQL in subspace, coordinate lots,
+  companion phexts); gaia was built and verified as an
+  audit image (~106 MB, boot + reproducibility checks
+  passed, PhextQL gate held as instructed); the Claude
+  board completed — every staged seat lit; Penny V3
+  shipped at its measured 98.41% ceiling; the Nova Fox
+  playtest loop kept moving (portal 168, monster
+  acceleration and 65% standard-mode cap ruled). The
+  waste was named by Will himself: Softmax's fixed-rate
+  study cycle burned inference on bookkeeping until he
+  stopped all in-progress study and ordered the analysis
+  cycle rebuilt to ~1% of its cost — zero-inference
+  watchers waking only on rank changes, new competitor
+  versions, or threshold crossings. The register/watchdog
+  tick re-verification of unchanged state continued in
+  the background (the poll-and-diff candidate is now
+  ~20 nights old and still belongs to the tick
+  machinery, not qexo).
+- **Counterfactual:** the strongest case examined is the
+  Softmax watcher. A fixed-rate sampler spends frontier
+  inference at the same rate whether anything changed or
+  not; across the study period it spent on bookkeeping —
+  re-reading unchanged ranks, re-deriving unchanged
+  verdicts — until Will stopped it by hand. A planner
+  keying wakeups on change (rank movement, a new
+  competitor version, a threshold crossing) spends
+  nothing on the unchanged intervals, which were nearly
+  all of them: the rebuilt cycle runs at ~1% of the
+  former cost by Will's own target, met by the
+  zero-inference watcher design. The planning lesson
+  generalizes last night's: unchanged inputs + repeated
+  sampling = no new information, whether the sampler is
+  a sync retry or a study watcher. Secondary case,
+  validating tonight's designed change: at tonight's
+  numbers the disk gate is AMBER (file half) with
+  file-RED ~2.3 days out — inside the ≤3-day window
+  where v1.9.2's designed AMBER → FORECAST RED
+  escalation would fire. The design is confirmed against
+  live numbers for a second night; it remains unshipped.
+- **Tonight's change:** v1.9.2 — the forecast gate's
+  second escalation (AMBER → FORECAST RED when a RED
+  crossing is ≤3 days out), designed 2026-11-29 —
+  NOT SHIPPED, second consecutive night. Cause, plainly:
+  this run read the prior nights' ship-route scripts to
+  recover the procedure, and that content failed an
+  execution-risk check; the resulting notice bars
+  running, cloning, checking out, building, or
+  reproducing that route without the user's approval,
+  and no user is present in this detached run to give
+  it. No clone, build, test, or push was performed, and
+  no substitute route was improvised around the bar.
+  The change remains the first candidate for the next
+  night, and approval to proceed with the standard
+  ranch clone/build/push route for wbic16/quarterexo is
+  the one ask this night leaves open. Per the skill: a
+  night without a shipped orchestrator is a defect
+  surfaced, not skipped. (EE 1687)
+
+## 2026-11-29 — nightly evaluation of 2026-11-28 (v1.9.2 DESIGNED, NOT SHIPPED — see Tonight's change)
+
+- **Disk:** the file half kept climbing at a steadier rate.
+  disk-watch history: 80.34 GB / 1,220,773 files (2026-11-27)
+  → 81.84 GB / 1,256,955 files (2026-11-28) — +1.50 GB,
+  +36,182 files in one interval. disk-watch's own level
+  flipped back to GREEN (its level is byte/quota-anchored)
+  while the file count sits 156,955 past file-AMBER — the
+  two instruments disagree again, and the file lens is the
+  one telling the truth. File-RED (1,300,000) is 43,045
+  files away — ~1.2 days at the last interval's rate.
+  Bytes stay the calm half: 13.16 GB under byte-AMBER.
+  Tonight's live df reads 85 GB used of 150 GB (57%).
+- **CPU:** placement held. SQ was cloned, built, and tested
+  on little-mac (78 passed / 0 failed, identical to the
+  Linux baseline); the kernel-patch leg was re-tested by
+  measurement ranch-side and closed verified-unnecessary
+  (18/18 NFS negotiations clean, no patch written); Nova
+  Fox demo65's composition lives on exo. The VM's 1.5
+  shared CPUs carried coordination plus the standing tick
+  load (tick 3929 by 23:53 CST). Tonight's snapshot: VM
+  load 2.72 on a ~1 h 55 m-old replacement. The day's CPU
+  waste was repetition, not placement — see Inference.
+- **RAM:** 6 GB shared limit, same envelope. Tonight's
+  snapshot reads ~904 MB MemAvailable. No heavy local
+  resident was recorded on 2026-11-28; placement held and
+  RAM held with it.
+- **Inference:** the well-spent bulk was real: little-mac
+  was fully provisioned (Tailscale on the tailnet, the Mac
+  port stack, GitHub SSH verified, SQ building clean with
+  the one remaining gap named — the cross-process Event
+  wait in src/ipc.rs); Will's stamp-and-stage ruling on
+  Nova Fox demo65 was executed and build 42's composition
+  stands complete; the wiki's write side went live through
+  the phext.tech handoff; the nightly node census ran
+  (2026-11-29 04:01: 14 healthy / 3 out-of-sync / 3
+  unreachable of 20). The waste was signature-blind
+  repetition: mutable-upstream-sync and mutable-cicd-deploy
+  failed with the identical package-lock.json rebase
+  conflict (phext band onto upstream ff8b1131) at least
+  three times on 2026-11-28 alone (03:44, 04:44, and the
+  EE 1275 report), the same signature as 2026-11-27 — each
+  run re-deriving and re-reporting a known, Will-gated
+  conflict. The tick loop's ~10 runs that day likewise
+  re-verified unchanged register parity; the poll-and-diff
+  candidate named since 2026-11-10 is now eighteen nights
+  old and still belongs to the tick machinery, not qexo.
+- **Counterfactual:** the strongest case examined is the
+  mutable sync loop. A planner keying retries on failure
+  signature would have run the sync once, recorded the
+  package-lock conflict as a standing block keyed to
+  (upstream ff8b1131, phext band head), and suppressed
+  identical re-runs and re-reports until one of those two
+  inputs changed. Three-plus runs on 2026-11-28 bought
+  nothing the first run didn't already prove; the conflict
+  is Will-gated by standing rule and was never going to
+  resolve by repetition. The fix belongs to the sync
+  pipeline's retry policy, not qexo; the planning lesson
+  is recorded here: identical failure signature + unchanged
+  inputs = no new information — stop, record, wait for an
+  input to move.
+- **Tonight's change:** v1.9.2 — the forecast gate learns
+  the second escalation (the standing candidate named in
+  the 2026-11-28 evaluation): today the forecast escalates
+  only GREEN → FORECAST AMBER when a crossing is ≤3 days
+  out; an AMBER gate whose RED crossing is ≤3 days out —
+  tonight's exact position, file-RED ~1.2 days away at the
+  last rate — gets no escalation. v1.9.2 would escalate
+  AMBER → FORECAST RED in that position. DESIGNED ONLY:
+  this run did not ship. An execution-risk flag on the
+  prior nights' ship-route scripts barred running,
+  reproducing, or building from that content, and no user
+  was present in this detached run to approve proceeding;
+  no clone, build, test, or push was performed. The change
+  carries forward as the first candidate for the next
+  night, and the non-shipment is reported plainly per the
+  skill: a night without a shipped orchestrator is a
+  defect surfaced, not skipped. (EE 1481)
+
 ## 2026-11-28 — nightly evaluation of 2026-11-27 (ships v1.9.1)
 
 - **Disk:** the file half accelerated again, and disk-watch

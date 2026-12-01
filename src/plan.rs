@@ -449,6 +449,12 @@ pub struct Forecast {
     pub intervals: usize,
     pub nearest_label: String,
     pub nearest_days: Option<f64>,
+    /// The nearest RED crossing across the same lenses
+    /// (v1.9.2): the second escalation reads this, never the
+    /// overall nearest — an AMBER crossing nearer than the
+    /// RED one must not mask how close RED is.
+    pub nearest_red_label: String,
+    pub nearest_red_days: Option<f64>,
     pub file_amber_days: Option<f64>,
     pub byte_amber_days: Option<f64>,
 }
@@ -463,6 +469,8 @@ impl Forecast {
             intervals: 0,
             nearest_label: "none".to_string(),
             nearest_days: None,
+            nearest_red_label: "none".to_string(),
+            nearest_red_days: None,
             file_amber_days: None,
             byte_amber_days: None,
         }
@@ -563,15 +571,22 @@ pub fn forecast_gate(history: &[DiskObs], cfg: &GateConfig, total_bytes: Option<
             if d <= FORECAST_HORIZON_DAYS { Some(d) } else { None }
         }
     };
+    // v1.9.2: RED crossings are tracked in their own list as
+    // they are built, so the second escalation can read the
+    // nearest RED specifically. A RED level already reached
+    // yields None from days_to, exactly as for the overall
+    // nearest — it is the gate's verdict, not a forecast.
+    let file_red = (
+        format!("file RED ({})", fmt_count(cfg.file_red)),
+        days_to(cfg.file_red as f64, b.files as f64, fc_rate),
+    );
+    let mut red_cands: Vec<(String, Option<f64>)> = vec![file_red.clone()];
     let mut cands: Vec<(String, Option<f64>)> = vec![
         (
             format!("file AMBER ({})", fmt_count(cfg.file_amber)),
             days_to(cfg.file_amber as f64, b.files as f64, fc_rate),
         ),
-        (
-            format!("file RED ({})", fmt_count(cfg.file_red)),
-            days_to(cfg.file_red as f64, b.files as f64, fc_rate),
-        ),
+        file_red,
     ];
     // The nearest byte-lens AMBER crossing across the lenses that
     // are on, for the rendered summary line.
@@ -593,23 +608,34 @@ pub fn forecast_gate(history: &[DiskObs], cfg: &GateConfig, total_bytes: Option<
             let da = days_to(amber_used, b.used_gb, gb_rate);
             note_amber(da);
             cands.push((format!("volume AMBER ({:.0}% free)", cfg.free_amber_pct), da));
-            cands.push((
+            let volume_red = (
                 format!("volume RED ({:.0}% free)", cfg.free_red_pct),
                 days_to(red_used, b.used_gb, gb_rate),
-            ));
+            );
+            red_cands.push(volume_red.clone());
+            cands.push(volume_red);
         }
     }
     if cfg.quota_on {
         let da = days_to(cfg.quota_amber_gb, b.used_gb, gb_rate);
         note_amber(da);
         cands.push((format!("quota AMBER ({:.0} GB)", cfg.quota_amber_gb), da));
-        cands.push((
+        let quota_red = (
             format!("quota RED ({:.0} GB)", cfg.quota_red_gb),
             days_to(cfg.quota_red_gb, b.used_gb, gb_rate),
-        ));
+        );
+        red_cands.push(quota_red.clone());
+        cands.push(quota_red);
     }
     let file_amber_days = cands[0].1;
     let (near_label, near_days) = cands
+        .into_iter()
+        .fold(("none".to_string(), None), |acc, c| match (acc.1, c.1) {
+            (None, Some(_)) => (c.0, c.1),
+            (Some(a), Some(d)) if d < a => (c.0, c.1),
+            _ => acc,
+        });
+    let (near_red_label, near_red_days) = red_cands
         .into_iter()
         .fold(("none".to_string(), None), |acc, c| match (acc.1, c.1) {
             (None, Some(_)) => (c.0, c.1),
@@ -625,6 +651,8 @@ pub fn forecast_gate(history: &[DiskObs], cfg: &GateConfig, total_bytes: Option<
         intervals,
         nearest_label: near_label,
         nearest_days: near_days.map(round2),
+        nearest_red_label: near_red_label,
+        nearest_red_days: near_red_days.map(round2),
         file_amber_days: file_amber_days.map(round2),
         byte_amber_days: byte_amber.map(round2),
     }
@@ -728,7 +756,11 @@ pub fn parse_roster(v: Option<String>) -> Vec<String> {
 ///   projected under the node's configured lenses is within 3
 ///   days. A planner that only watches crossings gives no lead
 ///   time — and a forecast that projects levels the gate no
-///   longer reads gives false alarms instead.
+///   longer reads gives false alarms instead. From v1.9.2 the
+///   forecast also learns the second escalation: an AMBER disk
+///   gate escalates to RED when the nearest RED crossing is
+///   within 3 days — an AMBER gate days from RED is a HOLD
+///   that has not been said yet.
 pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host: (f64, f64), gate: &GateInputs) -> PlanData {
     let eval = evaluate_gate(current, gate.volume.as_ref(), &gate.files_root, &gate.config);
     let byte_gate = eval.byte_gate.as_str();
@@ -742,6 +774,20 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
             disk_gate_action = format!(
                 "FORECAST AMBER — {} projected in {:.1} days at the last interval's growth rate; no new staging, heavy execution ranch-only, move staging before the crossing",
                 forecast.nearest_label, near_days
+            );
+        }
+    }
+    // v1.9.2: the second escalation. An AMBER gate (the lens's
+    // own, or the first escalation's) whose nearest RED
+    // crossing is inside the same 3-day window escalates to
+    // RED — the state whose enforcement already exists below
+    // (heavy rows HELD), now reachable by projection too.
+    if let Some(red_days) = forecast.nearest_red_days {
+        if red_days <= 3.0 && disk_gate == "AMBER" {
+            disk_gate = "RED";
+            disk_gate_action = format!(
+                "FORECAST RED — {} projected in {:.1} days at the last interval's growth rate; HOLD all new heavy placements, move staging before the crossing",
+                forecast.nearest_red_label, red_days
             );
         }
     }
@@ -1118,6 +1164,32 @@ mod tests {
     }
 
     #[test]
+    fn forecast_escalates_amber_to_forecast_red() {
+        // Tonight's shape (2026-11-29 evaluation): the file gate
+        // is AMBER at 1,220,773 files and file RED (1,300,000) is
+        // ~1.2 days out at the last interval's rate (+66,127/day).
+        // Pre-v1.9.2 the AMBER gate got no escalation; v1.9.2's
+        // second escalation names it FORECAST RED.
+        let hist = vec![obs(1, 80.34, "AMBER", 1_154_646), obs(2, 80.34, "AMBER", 1_220_773)];
+        let cur = obs(2, 80.34, "AMBER", 1_220_773);
+        let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &cur, &hist, (0.0, 0.0), &gin());
+        assert!(p.forecast.available);
+        assert_eq!(p.file_gate, "AMBER");
+        assert_eq!(p.forecast.nearest_red_label, "file RED (1,300,000)");
+        let rd = p.forecast.nearest_red_days.unwrap();
+        assert!(rd > 1.1 && rd < 1.3, "red crossing {} should be ~1.2 d", rd);
+        assert_eq!(p.disk_gate, "RED");
+        assert!(p.disk_gate_action.starts_with("FORECAST RED"), "action: {}", p.disk_gate_action);
+        assert!(p.disk_gate_action.contains("file RED (1,300,000)"), "action: {}", p.disk_gate_action);
+        // Same AMBER gate, slower growth: file RED ~7.9 days out
+        // at +10,000/day — outside the 3-day window, no escalation.
+        let hist = vec![obs(1, 80.34, "AMBER", 1_210_773), obs(2, 80.34, "AMBER", 1_220_773)];
+        let p = compute(&[], &cur, &hist, (0.0, 0.0), &gin());
+        assert_eq!(p.disk_gate, "AMBER");
+        assert!(!p.disk_gate_action.contains("FORECAST RED"), "action: {}", p.disk_gate_action);
+    }
+
+    #[test]
     fn forecast_does_not_touch_red_or_slow_growth() {
         // The RED case is the quota lens's (gin_quota): the
         // forecast must not de-escalate a gate a lens has fired.
@@ -1178,11 +1250,17 @@ mod tests {
         let nd = f.nearest_days.unwrap();
         assert!(nd > 1.2 && nd < 1.5, "red crossing {} should be ~1.3 d", nd);
         // Via compute: the gate is already AMBER (the lens owns
-        // the present); the forecast neither escalates it to RED
-        // nor reports the stale AMBER crossing.
+        // the present) and the RED crossing is ~1.3 days out —
+        // inside the 3-day window, so v1.9.2's second escalation
+        // fires: AMBER -> FORECAST RED. (Pre-v1.9.2 this asserted
+        // the gate stayed AMBER; that pinned behavior is exactly
+        // what v1.9.2 supersedes.) The stale AMBER crossing is
+        // still not reported as a projection.
         let p = compute(&[], &obs(2, 90.0, "AMBER", 10), &hist, (0.0, 0.0), &g);
-        assert_eq!(p.disk_gate, "AMBER");
+        assert_eq!(p.disk_gate, "RED");
+        assert!(p.disk_gate_action.starts_with("FORECAST RED"), "action: {}", p.disk_gate_action);
         assert_eq!(p.forecast.nearest_label, "volume RED (10% free)");
+        assert_eq!(p.forecast.nearest_red_label, "volume RED (10% free)");
     }
 
     #[test]

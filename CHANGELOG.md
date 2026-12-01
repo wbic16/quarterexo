@@ -1,3 +1,49 @@
+## v1.9.2 — 2026-12-01 (the forecast learns the second escalation)
+
+Motivating findings — the 2026-11-29, 2026-11-30, and
+2026-12-01 evaluations (EVALUATIONS.md): the forecast gate
+escalated only GREEN → FORECAST AMBER when a crossing was
+≤3 days out. An AMBER gate whose RED crossing was ≤3 days
+out — the fleet's exact position three nights running
+(file-RED ~1.2 days away on 2026-11-29, ~2.3 days on
+2026-11-30, ~0.6 days on 2026-12-01) — got no escalation:
+the plan said AMBER while RED was already inside the
+lead-time window the forecast exists to provide.
+
+Ship note: designed 2026-11-29 (EE 1481) and confirmed
+against live numbers two further nights; not shipped
+three consecutive nights because the ranch ship route
+was gated pending Will's approval. It ships now, on top
+of v1.9.1 (parented on exo HEAD 6e00239, v1.9.0), under
+Will's 2026-12-01 directive.
+
+What v1.9.2 does (one change: the second escalation):
+
+- `forecast_gate` now also reports the nearest RED
+  crossing (`nearest_red_label` / `nearest_red_days`)
+  across the same lenses it already projects — file,
+  volume, quota. A RED level the current reading has
+  already reached stays the gate's verdict, never a
+  forecast (the days_to rule is unchanged).
+- In `compute`, an AMBER disk gate whose nearest RED
+  crossing is ≤3 days out escalates to RED with the
+  action "FORECAST RED — <crossing> projected in <d>
+  days at the last interval's growth rate; HOLD all
+  new heavy placements, move staging before the
+  crossing" — the RED state the planner already
+  enforces (heavy rows HELD), now reachable by
+  projection as well as by lens.
+- Tests: a new case at the 2026-11-29 shape (file gate
+  AMBER at 1,220,773, file RED ~1.2 days out) asserts
+  the FORECAST RED escalation, with a slow-growth
+  control (~7.9 days out) asserting no escalation; the
+  filling-volume case, which pinned the pre-v1.9.2
+  no-escalation behavior at a ~1.3-day RED crossing,
+  now asserts the escalation it was designed to
+  precede.
+- Version: Cargo 1.9.1 → 1.9.2; VERSION v1.9.2. No gate
+  thresholds or first-escalation behavior changes.
+
 ## v1.9.1 — 2026-11-28 (the file gate speaks file)
 
 Motivating findings — the 2026-11-26, 2026-11-27, and
