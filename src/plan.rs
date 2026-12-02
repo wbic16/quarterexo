@@ -760,7 +760,10 @@ pub fn parse_roster(v: Option<String>) -> Vec<String> {
 ///   forecast also learns the second escalation: an AMBER disk
 ///   gate escalates to RED when the nearest RED crossing is
 ///   within 3 days — an AMBER gate days from RED is a HOLD
-///   that has not been said yet.
+///   that has not been said yet. From v1.9.3 the escalations
+///   render a sub-day horizon in hours (see fmt_horizon):
+///   at 0.1 days the margin that matters is ~2 hours, and
+///   "{:.1} days" rounds it out of the sentence.
 pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host: (f64, f64), gate: &GateInputs) -> PlanData {
     let eval = evaluate_gate(current, gate.volume.as_ref(), &gate.files_root, &gate.config);
     let byte_gate = eval.byte_gate.as_str();
@@ -772,8 +775,8 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         if near_days <= 3.0 && disk_gate == "GREEN" {
             disk_gate = "AMBER";
             disk_gate_action = format!(
-                "FORECAST AMBER — {} projected in {:.1} days at the last interval's growth rate; no new staging, heavy execution ranch-only, move staging before the crossing",
-                forecast.nearest_label, near_days
+                "FORECAST AMBER — {} projected in {} at the last interval's growth rate; no new staging, heavy execution ranch-only, move staging before the crossing",
+                forecast.nearest_label, fmt_horizon(near_days)
             );
         }
     }
@@ -786,8 +789,8 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         if red_days <= 3.0 && disk_gate == "AMBER" {
             disk_gate = "RED";
             disk_gate_action = format!(
-                "FORECAST RED — {} projected in {:.1} days at the last interval's growth rate; HOLD all new heavy placements, move staging before the crossing",
-                forecast.nearest_red_label, red_days
+                "FORECAST RED — {} projected in {} at the last interval's growth rate; HOLD all new heavy placements, move staging before the crossing",
+                forecast.nearest_red_label, fmt_horizon(red_days)
             );
         }
     }
@@ -869,6 +872,21 @@ pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
+/// Render a projected crossing horizon (v1.9.3): under a day,
+/// a fractional-day figure hides the margin that matters —
+/// 0.1 days is ~2 hours, and a HOLD decision reads differently
+/// at hours than at "0.1 days". Sub-day horizons render in
+/// whole hours (rounded, minimum 1); a day or more keeps the
+/// day figure the older lines used.
+pub fn fmt_horizon(days: f64) -> String {
+    if days < 1.0 {
+        let hours = (days * 24.0).round().max(1.0) as u64;
+        format!("~{} hour{}", hours, if hours == 1 { "" } else { "s" })
+    } else {
+        format!("{:.1} days", days)
+    }
+}
+
 fn forecast_line(plan: &PlanData) -> String {
     let f = &plan.forecast;
     if !f.available {
@@ -876,6 +894,7 @@ fn forecast_line(plan: &PlanData) -> String {
     }
     let fmt_days = |v: Option<f64>| -> String {
         match v {
+            Some(d) if d < 1.0 => format!("~{} h", (d * 24.0).round().max(1.0) as u64),
             Some(d) => format!("{:.1} d", d),
             None => "never at this rate".to_string(),
         }
@@ -1187,6 +1206,40 @@ mod tests {
         let p = compute(&[], &cur, &hist, (0.0, 0.0), &gin());
         assert_eq!(p.disk_gate, "AMBER");
         assert!(!p.disk_gate_action.contains("FORECAST RED"), "action: {}", p.disk_gate_action);
+    }
+
+    #[test]
+    fn fmt_horizon_renders_sub_day_in_hours() {
+        // v1.9.3: the horizon's unit follows its size. Sub-day
+        // renders in whole hours (rounded, floor of 1); a day
+        // or more keeps the day figure.
+        assert_eq!(fmt_horizon(0.04), "~1 hour");
+        assert_eq!(fmt_horizon(0.25), "~6 hours");
+        assert_eq!(fmt_horizon(0.5), "~12 hours");
+        assert_eq!(fmt_horizon(1.0), "1.0 days");
+        assert_eq!(fmt_horizon(2.5), "2.5 days");
+    }
+
+    #[test]
+    fn forecast_red_sub_day_names_hours() {
+        // Tonight's shape (2026-12-01 disk-watch reading): the
+        // file gate is AMBER at 1,297,778 files, file RED
+        // (1,300,000) is 2,222 files away, and the last interval
+        // grew +8,695 files — a ~0.26-day crossing. Pre-v1.9.3
+        // the action read "projected in 0.3 days"; v1.9.3 names
+        // the hours the morning actually has.
+        let hist = vec![obs(1, 84.77, "AMBER", 1_289_083), obs(2, 85.79, "AMBER", 1_297_778)];
+        let cur = obs(2, 85.79, "AMBER", 1_297_778);
+        let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &cur, &hist, (0.0, 0.0), &gin());
+        assert!(p.forecast.available);
+        let rd = p.forecast.nearest_red_days.unwrap();
+        assert!(rd > 0.2 && rd < 0.3, "red crossing {} should be ~0.26 d", rd);
+        assert_eq!(p.disk_gate, "RED");
+        assert!(p.disk_gate_action.starts_with("FORECAST RED"), "action: {}", p.disk_gate_action);
+        assert!(p.disk_gate_action.contains("~6 hours"), "action: {}", p.disk_gate_action);
+        assert!(!p.disk_gate_action.contains("0.3 days"), "action: {}", p.disk_gate_action);
+        let out = render(&p);
+        assert!(out.contains("~6 h"), "render:\n{}", out);
     }
 
     #[test]

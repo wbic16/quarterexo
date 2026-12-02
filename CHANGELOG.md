@@ -1,3 +1,33 @@
+## v1.9.3 — 2026-12-02 (sub-day horizons render in hours)
+
+Motivating finding — the 2026-12-02 evaluation of 2026-12-01
+(EVALUATIONS.md): file-RED is 2,222 files away with the last
+interval growing +8,695 files/day — a ~0.26-day crossing —
+and v1.9.2's second escalation, working exactly as designed,
+renders that warning as "projected in 0.3 days". The unit
+rounds the margin the HOLD exists to protect out of the
+sentence: the morning reader cannot tell 0.3 days from a
+leisurely figure at a glance, and the decision the warning
+asks for is made in hours, not fractional days.
+
+What v1.9.3 does (one change: the horizon's unit follows
+its size):
+
+- New `fmt_horizon` in src/plan.rs: a projected crossing
+  under 1 day renders in whole hours ("~6 hours", rounded,
+  minimum 1); a day or more keeps the "{:.1} days" figure.
+- Both forecast escalations (FORECAST AMBER and FORECAST
+  RED) render their horizon through it, and the forecast
+  line renders sub-day crossings as "~N h".
+- Tests: fmt_horizon boundary cases (0.04 d → ~1 hour,
+  0.25 d → ~6 hours, 1.0 d → 1.0 days) plus tonight's exact
+  scenario (AMBER at 1,297,778 files, +8,695/day) asserting
+  the FORECAST RED action names "~6 hours" and never
+  "0.3 days".
+- Version: Cargo 1.9.2 → 1.9.3; VERSION v1.9.3 (the plan
+  payload's version derives from the manifest, per v1.7.2).
+  No other behavior changes.
+
 ## v1.9.2 — 2026-12-01 (the forecast learns the second escalation)
 
 Motivating findings — the 2026-11-29, 2026-11-30, and

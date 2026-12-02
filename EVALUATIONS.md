@@ -3,6 +3,90 @@
 Four-currency snapshots and counterfactual planner reviews, one section
 per night (skill: nightly-orchestrator).
 
+## 2026-12-02 — nightly evaluation of 2026-12-01 (ships v1.9.3)
+
+- **Disk:** the file half is now hours from RED. disk-watch
+  history: 84.77 GB / 1,289,083 files (2026-11-30) → 85.79 GB /
+  1,297,778 files (2026-12-01) — +1.02 GB, +8,695 files. The
+  count sits 2,222 files under file-RED (1,300,000): at the
+  last interval's rate the crossing is ~0.26 days out, at the
+  7-interval median rate (+31,506/day) ~0.07 days — hours
+  either way. Bytes stay the calm half (9.2 GB under byte-AMBER
+  at ~9 days at the last rate). disk-watch's own level still
+  reads GREEN (byte/quota-anchored) while the file lens reads
+  AMBER: the instruments still disagree, and the file lens is
+  still the one telling the truth. Largest consumers
+  (2026-12-01 state): goals 22.98 GB, cac-dist 13.16 GB,
+  phext 11.43 GB, wavefront 9.69 GB, smol 4.47 GB. Tonight's
+  live df reads 91 GB used of 450 GB (360 GB available).
+- **CPU:** placement held on the day's heavy work — Nova Fox
+  builds and the five Claude evaluator seats ran ranch-side,
+  the Home film work ran on the ranch, deploys on awsbox.
+  Two contention notes: aletheia-core carried load
+  34.01 / Tctl 89.4 °C the night before (the browser-herd
+  residue), but tonight reads load 3.65 falling and Tctl
+  41.0 °C — the herd class stayed dead. This VM tonight is
+  the hot one: load 9.64 on 1.5 shared CPUs at snapshot time
+  (harness-busy moment, 56-minute-old VM), coordination plus
+  ~140 task-progress ticks (4218→4358 across the day).
+- **RAM:** 6 GB shared limit, same envelope. Tonight's VM
+  snapshot: ~701 MB MemAvailable, ~475 MB swap used. No heavy
+  local resident was recorded on 2026-12-01; placement held
+  on the VM. The hub reads 23 GB available of 29 GB — the
+  ranch-side build tonight was never RAM-gated.
+- **Inference:** the well-spent bulk was real: the Claude
+  evaluator programme's five seats filed full Feedback
+  Harvest 1 reports on Nova Fox play (three sessions each);
+  the Home V5 film shipped live (nine of ten artist returns);
+  Era 1 / Bux / Ultima design and census work advanced;
+  Will's V8 verdict notes were captured verbatim in a
+  requirements window with dispatch correctly held. The
+  waste was again repetition-shaped: (1) the ~140 tick runs
+  re-verified unchanged register parity (208→210 items) all
+  day — the poll-and-diff candidate is now ~22 nights old;
+  (2) the QTS shenanigans watch ran its 47th consecutive
+  BLIND cycle against the hub's hung /mnt/mirrorborn/shared
+  mount — inference spent reading a broken instrument, the
+  same shape as the 2026-11-30 census probe failure;
+  (3) last night's own evaluation recorded exo still at
+  v1.9.0 and v1.9.1/v1.9.2 unlanded — stale by the time it
+  was read tonight: ls-remote shows exo at 43342c6 (v1.9.2).
+  The push landed after that clone was taken; the record
+  was a snapshot mistaken for a state, again.
+- **Counterfactual:** the strongest case examined is the
+  file-RED approach itself, and the planning held up in
+  shape but not in unit. The forecast line has warned about
+  this crossing for weeks and v1.9.2's second escalation
+  (shipped, now verified on exo) fires FORECAST RED inside
+  3 days — tonight the crossing is ~0.26 days out at the
+  last interval's rate, and the escalation's own sentence
+  renders that as "projected in 0.3 days". A planner whose
+  HOLD warning rounds a ~6-hour margin to a fractional day
+  undersells exactly the urgency the escalation exists to
+  create; the morning reader cannot tell 0.3 days from
+  0.3 weeks at a glance. A plan that renders sub-day
+  horizons in hours would have said "~6 hours" — the unit
+  the decision is actually made in. v1.9.3 ships exactly
+  that (see CHANGELOG). Secondary case: the 47 blind QTS
+  cycles — a watcher that cannot read its surface for 47
+  straight cycles should escalate its own blindness as the
+  finding, once, instead of re-deriving it hourly; that fix
+  belongs to the watch machinery, not qexo, and is recorded
+  here as a standing candidate.
+- **Tonight's change:** v1.9.3 — sub-day horizons render in
+  hours in both forecast escalations and the forecast line
+  (see CHANGELOG). Worked from a fresh clone of exo HEAD
+  43342c6 (v1.9.2) on aletheia-core (~/qexo-nightly-2026-12-02/);
+  the local ~/workspace/orchestrator/ mirror still sits at
+  v3.2 and was again not used as a source. Baseline note:
+  v1.9.2's suite read 167 passed / 1 failed on the first
+  cold run tonight and 168 / 0 on immediate rerun — the
+  failing test's name was not captured before the rerun, so
+  the flake is recorded as observed-but-unidentified, not
+  smoothed over. The wbic16/qexo twin sync remains a
+  separate tracked debt, as before. (EE 2099)
+
+
 ## 2026-12-01 — nightly evaluation of 2026-11-30 (v1.9.2 NOT SHIPPED, third night — see Tonight's change)
 
 - **Disk:** the file half is now within a day of RED. disk-watch
