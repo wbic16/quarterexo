@@ -138,6 +138,31 @@ pub struct DiskObs {
     /// The watcher's own level word ("GREEN"/"AMBER"/"RED"/"?").
     pub level: String,
     pub files: u64,
+    /// Top consumers from the disk state (name, GB), largest
+    /// first as recorded; empty when the state carries no
+    /// consumer list — remediation then names no consumers
+    /// rather than inventing them (v1.9.4).
+    pub top: Vec<(String, f64)>,
+}
+
+/// Parse a `disk top` config value (v1.9.4): comma-separated
+/// `name=GB` pairs, e.g. "goals=24.09, cac-dist=13.47".
+/// Unparseable pairs are dropped, never guessed.
+pub fn parse_top_consumers(v: Option<String>) -> Vec<(String, f64)> {
+    let mut out: Vec<(String, f64)> = Vec::new();
+    if let Some(v) = v {
+        for part in v.split(',') {
+            if let Some((name, gb)) = part.split_once('=') {
+                let name = name.trim().to_string();
+                if !name.is_empty() {
+                    if let Ok(gb) = gb.trim().parse::<f64>() {
+                        out.push((name, gb));
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// A volume as the probe measures it: the filesystem under a
@@ -689,6 +714,12 @@ pub struct PlanData {
     pub disk_gate: String,
     pub disk_gate_action: String,
     pub forecast: Forecast,
+    /// v1.9.4: at RED (the gate's own or FORECAST RED), the
+    /// move that goes with the colour — top consumers from
+    /// the disk state flagged as offload candidates, or the
+    /// gate-derived fallback when the state names none.
+    /// Empty at every other gate state.
+    pub red_remediation: Vec<String>,
     pub ram_available_mb: f64,
     pub load1: f64,
     pub counts: (usize, usize, usize), // video, build, light
@@ -795,6 +826,28 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         }
     }
 
+    // v1.9.4: a RED gate carries its move. The 2026-12-02
+    // evaluation: the forecast said file-RED was hours away,
+    // the plan emitted a colour, and the day crossed RED
+    // (+18,611 files to 1,316,389) with no offload planned.
+    let mut red_remediation: Vec<String> = Vec::new();
+    if disk_gate == "RED" {
+        let mut top = current.top.clone();
+        top.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (name, gb) in top.iter().take(5) {
+            red_remediation.push(format!(
+                "offload candidate: {} ({:.2} GB) — move off {} to ranch storage before any new staging",
+                name, gb, gate.files_root
+            ));
+        }
+        if red_remediation.is_empty() {
+            red_remediation.push(format!(
+                "no consumer list in the disk state — prune or consolidate file-heavy trees under {} and move staging to ranch storage before any new staging",
+                gate.files_root
+            ));
+        }
+    }
+
     let (mut nv, mut nb, mut nl) = (0usize, 0usize, 0usize);
     let mut rows: Vec<PlanRow> = Vec::new();
     let mut draw_state = gate.draw_seed;
@@ -850,6 +903,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         disk_gate: disk_gate.to_string(),
         disk_gate_action,
         forecast,
+        red_remediation,
         ram_available_mb: host.0,
         load1: host.1,
         counts: (nv, nb, nl),
@@ -947,6 +1001,9 @@ pub fn render(plan: &PlanData) -> String {
         plan.file_gate, plan.file_detail
     ));
     out.push_str(&format!("  forecast:  {}\n", forecast_line(plan)));
+    if !plan.red_remediation.is_empty() {
+        out.push_str(&format!("  red remediation: {}\n", plan.red_remediation.join("; ")));
+    }
     out.push_str(&format!(
         "  cpu/ram:   host snapshot — {:.0} MB RAM available, load {:.2}\n",
         plan.ram_available_mb, plan.load1
@@ -983,7 +1040,7 @@ mod tests {
     use super::*;
 
     fn obs(day: i64, used_gb: f64, level: &str, files: u64) -> DiskObs {
-        DiskObs { day, used_gb, level: level.to_string(), files }
+        DiskObs { day, used_gb, level: level.to_string(), files, top: Vec::new() }
     }
     fn task(coord: &str, title: &str) -> TaskInput {
         TaskInput { coordinate: coord.into(), title: title.into(), request: String::new() }
@@ -1076,6 +1133,46 @@ mod tests {
         assert_eq!(e.disk_gate, "AMBER");
         assert!(e.action.contains("no new staging under /data"), "action: {}", e.action);
         assert!(!e.action.contains("binding half"), "action: {}", e.action);
+    }
+
+    #[test]
+    fn red_remediation_names_top_consumers() {
+        // The 2026-12-02 crossing: files 1,316,389 (past RED),
+        // top consumers goals 24.09 GB / cac-dist 13.47 GB.
+        let mut o = obs(1, 91.05, "GREEN", 1_316_389);
+        o.top = vec![("cac-dist".to_string(), 13.47), ("goals".to_string(), 24.09)];
+        let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &o, &[], (0.0, 0.0), &gin());
+        assert_eq!(p.disk_gate, "RED");
+        assert_eq!(p.red_remediation.len(), 2);
+        assert!(p.red_remediation[0].contains("goals"), "largest first: {:?}", p.red_remediation);
+        assert!(p.red_remediation[0].contains("offload candidate"), "{:?}", p.red_remediation);
+        let out = render(&p);
+        assert!(out.contains("red remediation:"), "render:\n{}", out);
+        assert!(out.contains("cac-dist"), "render:\n{}", out);
+    }
+
+    #[test]
+    fn red_remediation_no_invented_consumers() {
+        // RED with no consumer list in the state: one fallback
+        // move, naming no consumer that was not recorded.
+        let o = obs(1, 71.0, "GREEN", 1_310_000);
+        let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &o, &[], (0.0, 0.0), &gin());
+        assert_eq!(p.disk_gate, "RED");
+        assert_eq!(p.red_remediation.len(), 1);
+        assert!(p.red_remediation[0].contains("no consumer list"), "{:?}", p.red_remediation);
+        // And a GREEN plan carries no remediation at all.
+        let o = obs(1, 71.0, "GREEN", 10);
+        let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &o, &[], (0.0, 0.0), &gin());
+        assert_eq!(p.disk_gate, "GREEN");
+        assert!(p.red_remediation.is_empty());
+        assert!(!render(&p).contains("red remediation"));
+    }
+
+    #[test]
+    fn parse_top_consumers_pairs() {
+        let v = parse_top_consumers(Some("goals=24.09, cac-dist=13.47, junk, x=".to_string()));
+        assert_eq!(v, vec![("goals".to_string(), 24.09), ("cac-dist".to_string(), 13.47)]);
+        assert!(parse_top_consumers(None).is_empty());
     }
 
     #[test]

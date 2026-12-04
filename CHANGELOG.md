@@ -1,3 +1,45 @@
+## v1.9.4 — 2026-12-04 (a RED gate carries its move)
+
+Motivating finding — the 2026-12-03 evaluation of 2026-12-02
+(EVALUATIONS.md): the forecast put the file-RED crossing
+hours away; the plan emitted a colour, not a move — no
+offload of the named consumers was planned or dispatched,
+and the day crossed RED anyway (+18,611 files to
+1,316,389). 2026-12-03 then spent a second day past RED
+(+12,204 files, +5.74 GB; EVALUATIONS.md 2026-12-04
+section). This change was prepared at EE 2304 and left
+unshipped that night; it ships tonight.
+
+What v1.9.4 does (one change: at RED, the plan names the
+remediation):
+
+- `DiskObs` gains `top`: the disk state's top consumers
+  (name, GB). `parse_top_consumers` reads the node's
+  `disk top` config value (comma-separated `name=GB` pairs
+  from disk-watch); unparseable pairs are dropped, never
+  guessed. `plan_cmd` wires it into the current observation.
+- In `compute`, when the final disk gate is RED — the
+  gate's own verdict or the FORECAST RED escalation — the
+  plan gains `red_remediation`: the top consumers, largest
+  first (up to 5), each flagged "offload candidate … move
+  off <files root> to ranch storage before any new
+  staging". With no consumer list in the state, exactly one
+  gate-derived fallback move (prune/consolidate under the
+  files root, move staging to ranch storage) — consumers
+  are never invented. At every other gate state the list
+  is empty.
+- The human plan renders a `red remediation:` line at RED,
+  and the plan record gains a `red remediation` field.
+- Tests: RED-with-state using the 2026-12-02 numbers
+  (1,316,389 files; goals 24.09 GB, cac-dist 13.47 GB —
+  largest first, rendered), the no-consumer-list fallback
+  (plus GREEN carries no remediation), and the
+  `disk top` parser.
+- Version: Cargo 1.9.3 → 1.9.4; VERSION v1.9.4 (the plan
+  payload's version derives from the manifest, per v1.7.2).
+  No other behavior changes.
+
+
 ## v1.9.3 — 2026-12-02 (sub-day horizons render in hours)
 
 Motivating finding — the 2026-12-02 evaluation of 2026-12-01

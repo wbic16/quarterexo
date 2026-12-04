@@ -2305,7 +2305,7 @@ pub(crate) fn record_telemetry_observation(lat: &mut Lattice) -> TelemetryObserv
     // evaluation of this reading (pre-forecast): the telemetry
     // series carries qexo's verdicts, computed from the node's
     // configured thresholds — never a probe's private constants.
-    let draft = plan::DiskObs { day, used_gb, level: String::new(), files };
+    let draft = plan::DiskObs { day, used_gb, level: String::new(), files, top: Vec::new() };
     let level = plan::evaluate_gate(&draft, probe.volume.as_ref(), &staging_root_s, &gate_cfg).disk_gate;
     let (total_bytes, free_bytes) = probe
         .volume
@@ -2395,10 +2395,15 @@ pub fn plan_cmd() -> i32 {
                 used_gb: lattice::field(t, "used_gb").and_then(|v| v.parse().ok()).unwrap_or(0.0),
                 level: lattice::field(t, "level").unwrap_or_else(|| "?".to_string()),
                 files: lattice::field(t, "files").and_then(|v| v.parse().ok()).unwrap_or(0),
+                top: Vec::new(),
             });
         }
     }
-    let current = history.last().cloned().unwrap_or(plan::DiskObs { day, used_gb, level: level.clone(), files });
+    let mut current = history.last().cloned().unwrap_or(plan::DiskObs { day, used_gb, level: level.clone(), files, top: Vec::new() });
+    // v1.9.4: the node's config may carry the disk state's top
+    // consumers (`disk top`: name=GB pairs, from disk-watch) so
+    // a RED plan can name its offload candidates.
+    current.top = plan::parse_top_consumers(lattice::field(&cfg, "disk top"));
 
     let tasks_source = lattice::field(&cfg, "tasks source").unwrap_or_default();
     let tasks = if tasks_source.is_empty() {
@@ -2426,6 +2431,7 @@ pub fn plan_cmd() -> i32 {
         ("disk gate", &data.disk_gate),
         ("fair draw", &draw_receipt),
         ("gate reason", &data.gate_reason),
+        ("red remediation", &data.red_remediation.join("; ")),
         ("open tasks", &data.open_tasks().to_string()),
         ("tasks source", if tasks_source.is_empty() { "(none configured)" } else { &tasks_source }),
         ("observation", &fmt_coord(&oaddr)),

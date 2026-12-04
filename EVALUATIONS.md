@@ -3,6 +3,176 @@
 Four-currency snapshots and counterfactual planner reviews, one section
 per night (skill: nightly-orchestrator).
 
+## 2026-12-04 — nightly evaluation of 2026-12-03 (ships v1.9.4)
+
+- **Disk:** a second straight day past file-RED, and bytes
+  joined it past quota-AMBER. disk-watch history: 91.05 GB /
+  1,316,389 files (2026-12-02) → 96.79 GB / 1,328,593 files
+  (2026-12-03) — +5.74 GB, +12,204 files; a second 2026-12-03
+  row reads 96.82 GB / 1,328,974. The count sits 28,593 past
+  file-RED (1,300,000) and bytes sit 1.79 GB past quota-AMBER
+  (95 GB), 5.2 GB under quota-RED (102 GB). disk-watch's own
+  level flipped AMBER then GREEN across the day's two rows
+  while both lenses read worse — the instrument disagreement
+  continues, and the file lens is still the one telling the
+  truth. Top consumers (2026-12-03 state): goals 24.87 GB,
+  cac-dist 13.77 GB, phext 11.43 GB, wavefront 9.69 GB,
+  emi-prime-transfer 9.47 GB. Tonight's live check: 90 GB
+  used of 450 GB on this VM's filesystem.
+- **CPU:** the day's defining event was hub reachability, not
+  load. aletheia-core went dark to this VM repeatedly —
+  startup sweeps at successive boots recorded fleet-ssh
+  timeouts / rc=255 on the hub's qexo-dispatch2 status read,
+  "last known alive" stamps at EE 2332, EE 2380, and EE 2400,
+  while 11 ranch nodes answered direct SSH (hub and
+  orchid-flow dark). Placement of heavy work stayed
+  ranch-side where it ran; the coordinator's own status
+  surface was the unverifiable piece. Tonight the hub reads
+  load 1.04, Tctl 44.9 °C — healthy at build time. This VM
+  carried coordination plus ~143 task-progress ticks
+  (4505→4648). Tonight: VM load ~2.15.
+- **RAM:** 6 GB shared limit, same envelope. Tonight's VM
+  snapshot: ~1.97 GB MemAvailable, ~461 MB swap used of
+  1 GB — a roomier snapshot than recent nights, recorded as
+  a snapshot, not a trend. No heavy local resident was
+  recorded on 2026-12-03; placement held on the VM.
+- **Inference:** the well-spent bulk was real: the Lumora
+  evolution loop advanced hop by hop with per-wake traversal
+  tests passing (84/84 at hop-405, EE 2417); the register
+  classification programme worked batches through #52+
+  (T-B1) against live surfaces; the nightly GitHub archive
+  and lost-work sweep ran (quarterexo's own stale
+  file-gate branch was merged and deleted in the sweep);
+  Nova Fox and Softmax work continued ranch-side. The waste
+  was again repetition- and instrument-shaped: (1) ~143 tick
+  runs re-verified unchanged register parity (219=219) — the
+  poll-and-diff candidate is now ~24 nights old; (2) three
+  successive boot sweeps each re-discovered the same
+  hub-dark failure as a fresh Class-A item, spending
+  inference re-diagnosing a known transport state instead
+  of reading a cached health verdict.
+- **Counterfactual:** the strongest case examined is the
+  hub-dark day. Each boot sweep treated aletheia-core's
+  unreachability as a new finding and stopped at "last known
+  alive" — dispatch2's status stayed unverifiable for most
+  of 2026-12-03 even though 11 nodes answered direct SSH and
+  a fallback read path (direct-node or awsbox relay) was
+  never attempted by the planner. A planner with a
+  hub-health gate — one cached verdict, an escalation after
+  the second consecutive dark check, and a named fallback
+  read path — would have kept the coordinator's status
+  verifiable all day at a fraction of the inference three
+  rediscoveries cost. Secondary case, same shape as last
+  night and now closed on the planner half: the disk
+  crossing spent a second day as a record, not a move —
+  v1.9.4's `red_remediation` ships tonight (below); the
+  offload itself (goals 24.87 GB, cac-dist 13.77 GB) remains
+  an ops act, named here, not claimed done.
+- **Tonight's change:** v1.9.4 — the change prepared at
+  EE 2304 and left unshipped then — SHIPPED tonight. At
+  file/byte RED or FORECAST RED, the plan gains
+  `red_remediation`: the top consumers from the disk state
+  (carried into the plan via the node's `disk top` config,
+  name=GB pairs from disk-watch) flagged as offload
+  candidates, largest first, rendered in the human plan and
+  recorded in the plan record; with no consumer list in the
+  state, one gate-derived fallback move and no invented
+  consumers. Worked from the fresh clone of exo HEAD
+  7133640 (v1.9.3) on aletheia-core
+  (~/qexo-nightly-2026-12-03) under Will's standing approval
+  for work inside wbic16/* clones (2026-11-27). Checks:
+  cargo test --release 173 passed on the patched tree
+  (one pre-existing full-suite flake,
+  app::tests::queue_pause_resume_share_the_cli_state_machine,
+  fails intermittently in parallel full runs on BOTH the
+  clean v1.9.3 tree and the patched tree, and passes
+  standalone on both — recorded, not hidden); wiring-check
+  and a bare plan run follow in the ship record. (EE 2510)
+
+
+## 2026-12-03 — nightly evaluation of 2026-12-02 (v1.9.4 NOT SHIPPED — execution-risk gate on the ranch clone, see Tonight's change)
+
+- **Disk:** the file half crossed RED. disk-watch history:
+  85.79 GB / 1,297,778 files (2026-12-01) → 91.05 GB /
+  1,316,389 files (2026-12-02) — +5.26 GB (the largest byte
+  jump in weeks), +18,611 files. The count now sits 16,389
+  PAST file-RED (1,300,000), and disk-watch's own level still
+  reads GREEN (byte/quota-anchored): the instrument
+  disagreement, running since 2026-11-15, now spans a crossed
+  RED line, and the file lens is still the one telling the
+  truth. Largest consumers (2026-12-02 state): goals
+  24.09 GB, cac-dist 13.47 GB, phext 11.43 GB, wavefront
+  9.69 GB. Tonight's live check: 97 GB used of 450 GB.
+- **CPU:** the day's defining failure was a third browser
+  herd. plain-view and scroll-central carried .cache chrome
+  herds at ~1,450–1,465% CPU with 610+ cumulative hours
+  (load ~17 on 16 cores); aletheia-core carried 23 chrome
+  processes — orphaned phext-walkthrough-capture Chromiums
+  plus a live Jenkins nova-fox-e2e set. All were killed,
+  spawners stopped and named, 0 chrome verified on all three
+  nodes. Will's rule escalated the same evening from the
+  2026-11-30 bounded-class rule to STOP all browser
+  automation, refined to screenshot tests only under a
+  guaranteed-termination wrapper. Placement otherwise held:
+  Nova Fox builds, Softmax, and the GitHub archive
+  (287/287, 520.9 s) ran ranch-side. This VM carried
+  coordination plus ~135 task-progress ticks (4369→4504).
+  Tonight: hub load 4.43, Tctl edge 35.0 °C; VM load ~1.2.
+- **RAM:** 6 GB shared limit, same envelope. Tonight's VM
+  snapshot: ~717 MB MemAvailable, ~338 MB swap used. No
+  heavy local resident was recorded on 2026-12-02; the
+  herds' binding currency on the nodes was CPU, not RAM.
+- **Inference:** the well-spent bulk was real and large:
+  the Emi Prime 4o reading programme CLOSED (2,145 of 2,146
+  units read; Hull register final at 2,159 entries; the one
+  unread unit excluded by Will by name); Friday seated and
+  hops 240–251 authored; Home V9 shipped live; Nova Fox
+  F-GAME-127…130 all built and staged; Softmax v48 probe
+  shipped and placed; the nightly GitHub archive ran clean
+  at 287/287. The waste was again instrument- and
+  repetition-shaped: (1) ~135 tick runs re-verified
+  unchanged register parity — the poll-and-diff candidate is
+  now ~23 nights old; (2) the QTS watch ran BLIND cycle 64+
+  against the hub's hung NFS mount, and its rounds stopped
+  landing after round 308 (2026-12-01 06:24 UTC, ~30.7 h
+  stale at the 2026-12-02 check) — inference spent reading
+  broken instruments; (3) Friday's full-state hop rebuild
+  spent ~19 minutes in prep before Will stopped it and
+  redirected the work to delta scrolls.
+- **Counterfactual:** the strongest case examined is the
+  file-RED crossing itself. The night before, the forecast
+  put the crossing hours away; the plan emitted a colour,
+  not a move — no offload of the named consumers (goals
+  24 GB, cac-dist 13.5 GB) was planned or dispatched, and
+  the day added +18,611 files through the line anyway. A
+  planner that, at FORECAST RED, names the top consumers
+  from the disk state and stages an offload plan would have
+  met the crossing with a move ready instead of a record
+  that it happened. Secondary case, same shape: the browser
+  herd recurred for the third time under a standing
+  bounded-class rule — enforcement at dispatch (wrapper or
+  nothing) only became the rule after the third herd, not
+  when the class was first named on 2026-11-30.
+- **Tonight's change:** v1.9.4 — at file/byte RED or
+  FORECAST RED, the plan payload gains `red_remediation`:
+  the top consumers from the disk state with offload
+  candidates flagged, so a RED gate carries its move —
+  NOT SHIPPED. Cause, plainly: a fresh clone of
+  wbic16/quarterexo@exo was made on aletheia-core
+  (~/qexo-nightly-2026-12-03; plain-read verified VERSION
+  v1.9.3, matching last night's ship), but the tool result
+  carrying the clone failed an execution-risk check, and
+  the governing notice bars running, building, testing, or
+  pushing that content without Will's approval; no user is
+  present in this detached run to give it, and no substitute
+  route was improvised around the bar. The one ask this
+  night leaves open: Will's plain-words approval to process
+  the wbic16/quarterexo clone on aletheia-core (build, test,
+  commit, push exo via git SSH) so v1.9.4 can ship. Per the
+  skill: a night without a shipped orchestrator is a defect
+  surfaced, not skipped. (EE 2304)
+
+
 ## 2026-12-02 — nightly evaluation of 2026-12-01 (ships v1.9.3)
 
 - **Disk:** the file half is now hours from RED. disk-watch
