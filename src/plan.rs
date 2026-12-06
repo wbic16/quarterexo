@@ -720,6 +720,14 @@ pub struct PlanData {
     /// gate-derived fallback when the state names none.
     /// Empty at every other gate state.
     pub red_remediation: Vec<String>,
+    /// v1.9.5: SHA-256 fingerprint of the plan's inputs
+    /// (task rows in order + current disk observation +
+    /// history series). A consumer re-checking an unchanged
+    /// world compares one hash instead of re-verifying
+    /// every input — the tick herd's exit (nightly
+    /// evaluations 2026-12-04/05/06). Host snapshots are
+    /// deliberately excluded: they move every run.
+    pub input_fingerprint: String,
     pub ram_available_mb: f64,
     pub load1: f64,
     pub counts: (usize, usize, usize), // video, build, light
@@ -885,6 +893,29 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         });
     }
 
+    // v1.9.5: fingerprint the inputs. Canonical form: one
+    // line per task (unit-separated fields), then the
+    // current observation, its top consumers, and the
+    // history series. Same inputs -> same fingerprint,
+    // by construction; any input change moves it.
+    let mut fp_src = String::new();
+    for t in tasks {
+        fp_src.push_str(&t.coordinate);
+        fp_src.push('\u{1f}');
+        fp_src.push_str(&t.title);
+        fp_src.push('\u{1f}');
+        fp_src.push_str(&t.request);
+        fp_src.push('\n');
+    }
+    fp_src.push_str(&format!("disk:{}:{}:{}:{}\n", current.day, current.used_gb, current.files, current.level));
+    for (name, gb) in &current.top {
+        fp_src.push_str(&format!("top:{}={}\n", name, gb));
+    }
+    for h in history {
+        fp_src.push_str(&format!("hist:{}:{}:{}\n", h.day, h.used_gb, h.files));
+    }
+    let input_fingerprint = crate::hash::hex(&crate::hash::sha256(fp_src.as_bytes()));
+
     PlanData {
         disk_date: String::new(), // caller stamps the reading's date text
         used_gb: current.used_gb,
@@ -904,6 +935,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         disk_gate_action,
         forecast,
         red_remediation,
+        input_fingerprint,
         ram_available_mb: host.0,
         load1: host.1,
         counts: (nv, nb, nl),
@@ -1001,6 +1033,7 @@ pub fn render(plan: &PlanData) -> String {
         plan.file_gate, plan.file_detail
     ));
     out.push_str(&format!("  forecast:  {}\n", forecast_line(plan)));
+    out.push_str(&format!("  input fingerprint: {}\n", plan.input_fingerprint));
     if !plan.red_remediation.is_empty() {
         out.push_str(&format!("  red remediation: {}\n", plan.red_remediation.join("; ")));
     }
@@ -1166,6 +1199,28 @@ mod tests {
         assert_eq!(p.disk_gate, "GREEN");
         assert!(p.red_remediation.is_empty());
         assert!(!render(&p).contains("red remediation"));
+    }
+
+    #[test]
+    fn input_fingerprint_stable_and_sensitive() {
+        // v1.9.5: identical inputs -> identical fingerprint
+        // (a tick can diff instead of re-verify); any input
+        // change — a task, the disk observation — moves it.
+        let o = obs(1, 71.0, "GREEN", 10);
+        let tasks = [task("1.1.1/1.1.1/1.1.1", "think")];
+        let p1 = compute(&tasks, &o, &[], (0.0, 0.0), &gin());
+        let p2 = compute(&tasks, &o, &[], (0.0, 0.0), &gin());
+        assert_eq!(p1.input_fingerprint, p2.input_fingerprint);
+        assert_eq!(p1.input_fingerprint.len(), 64);
+        assert!(p1.input_fingerprint.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        let changed = [task("1.1.1/1.1.1/1.1.1", "think harder")];
+        let p3 = compute(&changed, &o, &[], (0.0, 0.0), &gin());
+        assert_ne!(p1.input_fingerprint, p3.input_fingerprint);
+        let o2 = obs(1, 71.0, "GREEN", 11);
+        let p4 = compute(&tasks, &o2, &[], (0.0, 0.0), &gin());
+        assert_ne!(p1.input_fingerprint, p4.input_fingerprint);
+        let out = render(&p1);
+        assert!(out.contains(&format!("input fingerprint: {}", p1.input_fingerprint)), "render:\n{}", out);
     }
 
     #[test]

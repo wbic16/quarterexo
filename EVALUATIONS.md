@@ -3,7 +3,86 @@
 Four-currency snapshots and counterfactual planner reviews, one section
 per night (skill: nightly-orchestrator).
 
+## 2026-12-06 — nightly evaluation of 2026-12-05 (ships v1.9.5)
+
+- **Disk:** bytes calm, files still past RED and climbing.
+  disk-watch history: 89.87 GB / 1,342,929 files (2026-12-04)
+  → 90.61 GB / 1,352,704 files (2026-12-05) — +0.74 GB,
+  +9,775 files. The count sits 52,704 PAST file-RED
+  (1,300,000); disk-watch's own level still reads GREEN —
+  the byte/file instrument disagreement continues, the file
+  lens still telling the truth. v1.9.4's `red_remediation`
+  names the move (goals, cac-dist, phext, emi-prime-transfer
+  are the standing top consumers); the offload itself
+  remains an ops act, named here, not claimed done.
+  Tonight's live check: 98 GB used of 450 GB on this VM's
+  filesystem.
+- **CPU:** VM is 1.5 shared CPUs; tonight load ~2.36, above
+  the envelope. The day's heavy local work was the spelling
+  sweep's Leg A: 301,835 replacements verified across
+  27,570 files in ~/workspace — script-shaped bulk work,
+  correctly mechanized once written, but planned and run on
+  the VM rather than a ranch node. Ranch-side placement
+  otherwise held: the nightly GitHub archive ran on
+  aletheia-core (296/296 repos, 691.1 s, verified). The
+  browser-survivor sweep became standing machinery today
+  (Will's rule: no Chromium tree on any node past 30
+  minutes). Four ranch nodes went dark in the evening
+  (scroll-central, ashfall-haven, logos-prime, west-lincoln)
+  with diagnosis owed — capacity lost, not contention.
+- **RAM:** 6 GB shared limit, same envelope. Tonight's VM
+  snapshot: ~540 MB MemAvailable, ~439 MB swap used of
+  1 GB — the tightest snapshot in several nights, recorded
+  as a snapshot, not a trend. No heavy local resident was
+  recorded on 2026-12-05 beyond the sweep's file churn.
+- **Inference:** the well-spent bulk was real: Feedback
+  Harvest 2 delivered; the Wavelet 5 roll-up presented at
+  Will's request; the spelling sweep's protected-class
+  verification (0 unprotected British forms remain, every
+  survivor classified); the GitHub archive verified clean
+  at 296/296. The waste was the same two shapes as the
+  last two nights: (1) ~143 task-progress ticks (4793→4936)
+  re-verified unchanged register parity (221=221) — the
+  poll-and-diff candidate is now ~26 nights old; (2)
+  successive startup sweeps re-reported dispatch2
+  unreachable (rc=255) as a fresh Class-A finding while
+  direct checks the same mornings showed the coordinator
+  alive (ledger rebuilt, done=8, held=1) — inference
+  re-diagnosing a known probe-path failure instead of
+  reading a cached verdict.
+- **Counterfactual:** the strongest case examined is the
+  tick herd, for the third straight night — but tonight it
+  stops being only a finding. On 2026-12-05, ~143 full
+  register re-verifications ran against a register that did
+  not change; each tick's verdict was identical (221=221,
+  mirror in sync). A plan carrying a stable fingerprint of
+  its inputs would have collapsed those ticks into hash
+  comparisons: the first tick verifies, the rest compare
+  one 64-hex value and skip. That is exactly the change
+  prepared last night as v1.9.5 and left unshipped; it
+  ships tonight (below). Secondary case, same shape as
+  2026-12-03/04 and still open: no cached hub-health
+  verdict — the sweeps' rc=255 probe failures kept
+  surfacing as fresh disruptions while the hub itself was
+  alive; a cached verdict with a named fallback read path
+  remains the planner gap after this one.
+- **Tonight's change:** v1.9.5 SHIPPED — the plan gains
+  `input_fingerprint`: a SHA-256 (the crate's own hash
+  module, zero new dependencies) over the plan's inputs —
+  every task row (coordinate, title, request) in order,
+  the current disk observation (day, GB, files, level, top
+  consumers), and the full history series. It is computed
+  in `plan::compute`, rendered in the human plan, and
+  recorded in the plan record beside the gate fields, so a
+  tick consumer can diff instead of re-verify. Worked in
+  the standing clone of wbic16/quarterexo@exo on
+  aletheia-core (~/qexo-nightly-2026-12-05, parent HEAD
+  70456ba = v1.9.4) under Will's standing approval for work
+  inside wbic16/* clones (2026-11-27). Checks and ship
+  record follow in the changelog. (EE 2922)
+
 ## 2026-12-04 — nightly evaluation of 2026-12-03 (ships v1.9.4)
+
 
 - **Disk:** a second straight day past file-RED, and bytes
   joined it past quota-AMBER. disk-watch history: 91.05 GB /

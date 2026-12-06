@@ -1,3 +1,44 @@
+## v1.9.5 — 2026-12-06 (the plan fingerprints its inputs)
+
+Motivating finding — the 2026-12-05 and 2026-12-06 nightly
+evaluations (EVALUATIONS.md): ~143 task-progress ticks a day
+re-verify an unchanged register end-to-end (parity 221=221,
+mirror in sync, identical verdict every tick). The
+poll-and-diff waste has been named in these evaluations for
+~26 nights; last night's run prepared this change and left
+it unshipped behind a gate stop. It ships tonight under
+Will's standing approval for work inside wbic16/* clones
+(2026-11-27).
+
+What v1.9.5 does (one change: the plan carries a fingerprint
+of its inputs):
+
+- `PlanData` gains `input_fingerprint`: a SHA-256 hex digest
+  computed in `plan::compute` over a canonical serialization
+  of the plan's inputs — each task row (coordinate, title,
+  request) in order, the current disk observation (day,
+  used GB, file count, level, top consumers), and the full
+  disk history series. The digest uses the crate's existing
+  `hash` module (FIPS SHA-256, in-tree since v3) — zero new
+  dependencies, zero unsafe.
+- The fingerprint renders in the human plan
+  (`input fingerprint: <hex>`) and is recorded in the plan
+  record in core.rs beside the gate fields, so any consumer
+  re-checking the world can compare one value against the
+  last plan's and skip the full re-verification when it
+  matches. A changed input — a task added or retitled, a
+  new disk observation, a longer history — changes the
+  fingerprint; host load/RAM snapshots are deliberately NOT
+  fingerprinted (they move every run and would defeat the
+  diff).
+- Tests: stability (identical inputs → identical
+  fingerprint, 64 lowercase hex), sensitivity to a task
+  change, sensitivity to a disk-observation change, and the
+  render carrying the fingerprint.
+- Version: Cargo 1.9.4 → 1.9.5; VERSION v1.9.5 (PLAN_VERSION
+  derives from Cargo, as since v1.7.2). No other behavior
+  changes.
+
 ## v1.9.4 — 2026-12-04 (a RED gate carries its move)
 
 Motivating finding — the 2026-12-03 evaluation of 2026-12-02
