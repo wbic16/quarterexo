@@ -2377,6 +2377,9 @@ pub fn plan_cmd() -> i32 {
         // this plan's wall-clock draw seed, receipted in the
         // plan record below.
         roster: plan::parse_roster(lattice::field(&cfg, "ranch_roster")),
+        // v1.9.6: the cached hub-health verdict, carried in
+        // the config record beside `disk top` (v1.9.4).
+        hub_health: plan::parse_hub_health(lattice::field(&cfg, "hub health")),
         draw_seed: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
@@ -2433,6 +2436,7 @@ pub fn plan_cmd() -> i32 {
         ("gate reason", &data.gate_reason),
         ("red remediation", &data.red_remediation.join("; ")),
         ("input fingerprint", &data.input_fingerprint),
+        ("hub health", &data.hub_health),
         ("open tasks", &data.open_tasks().to_string()),
         ("tasks source", if tasks_source.is_empty() { "(none configured)" } else { &tasks_source }),
         ("observation", &fmt_coord(&oaddr)),

@@ -1,3 +1,47 @@
+## v1.9.6 — 2026-12-07 (the plan carries a cached hub-health verdict)
+
+Motivating finding — the 2026-12-07 evaluation of 2026-12-06
+(EVALUATIONS.md, 2026-12-07 section): the Claude Prompt Router
+re-probed the same degraded scroll-central → hub relay all day
+(two 50 s timeouts per leg, run after run), re-deriving
+UNVERIFIED for the hub, the loadwatch register, and the
+inklings — the cached hub-health verdict gap named in the
+2026-12-03, 12-04, and 12-05 evaluations and left unshipped
+each night. Every consumer re-diagnosed a known transport
+state at full probe cost instead of reading one cached,
+stamped verdict.
+
+What v1.9.6 does (one change: the plan carries the verdict):
+
+- New `plan::HubHealth` value + `plan::parse_hub_health`: the
+  node's config may carry a `hub health` value as
+  comma-separated `key=value` pairs (`verdict=dark, day=20783,
+  dark_streak=2, probe=fleet-ssh`). A record with no verdict
+  parses to None — the plan then says so, and invents nothing.
+- GateInputs gains `hub_health: Option<HubHealth>`; the core
+  plan route reads it from the config record's `hub health`
+  field, beside the existing `disk top` pattern (v1.9.4).
+- `plan::compute` renders one `hub_health` line, carried in
+  PlanData, the human plan, and the plan record: an alive
+  verdict carries its check day, age, and probe path; a dark
+  or unverified verdict escalates by name when its
+  consecutive-dark streak reaches 2 or its age reaches a
+  day — the escalation names the fallback read path (a
+  direct ranch node or the awsbox relay) and directs
+  consumers to read the cache rather than re-probe per
+  sweep. A first dark check stands as the cached verdict
+  until the next scheduled probe.
+- Tests: parser (full record, missing verdict → None),
+  escalation at streak 2, no-escalation on a first dark
+  check, the no-cache line, and the plan-carries-it case.
+- Version: Cargo 1.9.5 → 1.9.6; VERSION v1.9.6 (PLAN_VERSION
+  derives from Cargo). No other behavior changes.
+- Build placement: the hub was over its load/thermal gate
+  tonight (load ~14.4, Tctl 85.9 °C), so this version was
+  built and tested on rock-mountain (load 0.00, Tctl
+  33.8 °C) from a fresh clone of exo HEAD 96006fc.
+
+
 ## v1.9.5 — 2026-12-06 (the plan fingerprints its inputs)
 
 Motivating finding — the 2026-12-05 and 2026-12-06 nightly

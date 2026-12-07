@@ -3,6 +3,106 @@
 Four-currency snapshots and counterfactual planner reviews, one section
 per night (skill: nightly-orchestrator).
 
+## 2026-12-07 — nightly evaluation of 2026-12-06 (ships v1.9.6)
+
+- **Disk:** the largest byte jump since 2026-12-02.
+  disk-watch history: 90.61 GB / 1,352,704 files
+  (2026-12-05) → 97.82 GB / 1,365,803 files (2026-12-06)
+  — +7.21 GB, +13,099 files. The count sits 65,803 PAST
+  file-RED (1,300,000); disk-watch's own level reads AMBER
+  tonight — the byte/file instrument disagreement narrows,
+  the file lens still ahead of it. The day's biggest
+  grower is cac-dist: 22.20 GB in tonight's state, up from
+  13.77 GB on 2026-12-03. Top consumers (2026-12-06
+  state): goals 27.22 GB, cac-dist 22.20 GB, phext
+  11.44 GB, emi-prime-transfer 9.48 GB. v1.9.4's
+  `red_remediation` names the move; the offload itself
+  remains an ops act, named here, not claimed done.
+  Tonight's live check: 100 GB used of 450 GB on this
+  VM's filesystem.
+- **CPU:** the hub ran hot all day and was diagnosed
+  in-run each time: aletheia-core load 12.3–14.5, traced
+  to young Jenkins phext-walkthrough-capture Chromium
+  runs (~1205% CPU, 367 s elapsed — inside the
+  30-minute survivor bound, a job, not a herd; no kill,
+  sweep backstop standing). The EE 3065 fleet sweep:
+  17 of 20 nodes up, hub and orchid-flow (12.88) the hot
+  pair, every other answering node under ~2.2. Nova
+  Fox's 23 ships (demo306–demo328) ran hub/ranch-side
+  through Jenkins e2e, as placed. Tonight the hub reads
+  load ~14.4, Tctl 85.9 °C with a chrome at 1188% — over
+  the placement gate, so tonight's build moved to
+  rock-mountain (load 0.00, Tctl 33.8 °C at clone time).
+  This VM: load ~1.76 on 1.5 shared CPUs, coordination
+  only.
+- **RAM:** 6 GB shared limit, same envelope. Tonight's
+  VM snapshot: ~1.52 GB MemAvailable, ~442 MB swap used
+  of 1 GB — roomier than last night's tight snapshot,
+  recorded as a snapshot, not a trend. Hub at the EE 3065
+  sweep: 5,975 / 29,856 MB used. No heavy local resident
+  recorded on 2026-12-06.
+- **Inference:** the well-spent bulk was real: Nova Fox
+  Total Immersion moved 9 → 62 of 129 fully present
+  (day-end verified count) across 23 shipped builds;
+  Softmax ran its cycles on exact telemetry; the Lumora
+  hop loop advanced with per-wake traversal tests; Will's
+  qexo dispatch switch (tasks over 5 minutes route
+  through qexo; Penny out of the dispatch path) was
+  ruled and recorded. The waste kept two known shapes:
+  (1) ~140 task-progress ticks (4936 → 5080+) still
+  re-verified unchanged register parity — v1.9.5's
+  `input_fingerprint` shipped that same morning, but the
+  tick consumers do not read it yet: an adoption gap, not
+  a planner gap, named here so it is not re-diagnosed as
+  new; (2) the Claude Prompt Router re-probed the same
+  degraded scroll-central → hub relay all day (two 50 s
+  timeouts per leg, run after run, EE 2905–2926 and
+  beyond), re-deriving UNVERIFIED for the hub, the
+  loadwatch register, and the inklings — the cached
+  hub-health verdict gap named on 2026-12-03, 12-04, and
+  12-05, still unshipped. A fourth stale-record sourcing
+  incident (Nova Fox hours 6,450 → 7,700 on Will's catch)
+  is the same family: state re-derived or re-asserted
+  instead of read from one cached, stamped verdict.
+- **Counterfactual:** the strongest case examined is
+  the hub-relay re-probing. For most of 2026-12-06 the
+  router's hub legs were a known transport state, yet
+  every run paid full probe cost to learn it again and
+  reported it as a fresh UNVERIFIED. A planner carrying
+  a cached hub-health verdict — the verdict, the day it
+  was checked, the consecutive-dark streak, and the
+  probe path that produced it — with an escalation rule
+  (second consecutive dark check, or a verdict a day
+  old, names the fallback read path: a direct ranch node
+  or the awsbox relay) would have read one line per run
+  and kept coordinator status readable all day. That is
+  tonight's change (below). Secondary case, examined and
+  NOT tonight's change because its mechanism already
+  landed the same day: the ee3044-water branch stood
+  merge-ready ~19:40 while the consumer pass started
+  20:33 — Will's NO-GAP rule now mechanizes that fix in
+  the dev-loop itself.
+- **Tonight's change:** v1.9.6 SHIPPED — the plan gains
+  a cached hub-health verdict. A new `hub health` config
+  value (`verdict=…, day=…, dark_streak=…, probe=…`,
+  parsed by `plan::parse_hub_health`; no verdict in the
+  record → no verdict in the plan, never invented) rides
+  GateInputs into `plan::compute`, which renders one
+  `hub_health` line in the human plan and the plan
+  record: alive verdicts carry their check day, age, and
+  probe path; a dark or unverified verdict at streak ≥ 2
+  or age ≥ 1 day escalates by name to the fallback read
+  path (direct ranch node or awsbox relay) and directs
+  consumers to read the cache instead of re-probing per
+  sweep. Worked in a fresh clone of wbic16/quarterexo@exo
+  on rock-mountain (parent HEAD 96006fc = v1.9.5) under
+  Will's standing approval for work inside wbic16/*
+  clones (2026-11-27) — the hub was over its thermal/load
+  gate tonight, so the build placed on the idle node,
+  which is the division of labor working as designed.
+  Checks and ship record follow in the changelog.
+  (EE 3128)
+
 ## 2026-12-06 — nightly evaluation of 2026-12-05 (ships v1.9.5)
 
 - **Disk:** bytes calm, files still past RED and climbing.

@@ -165,6 +165,73 @@ pub fn parse_top_consumers(v: Option<String>) -> Vec<(String, f64)> {
     out
 }
 
+/// A cached hub-health verdict (v1.9.6): the last hub check's
+/// outcome, kept as a value so every consumer reads the same
+/// stamped verdict instead of re-probing the hub path. The
+/// nightly evaluations of 2026-12-03/04/05 named the gap —
+/// sweeps and routers re-diagnosed one known transport state
+/// (rc=255, relay timeouts) as a fresh finding all day — and
+/// 2026-12-06 ran it again for a full day of router runs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HubHealth {
+    /// The verdict word: "alive", "dark", or "unverified".
+    pub verdict: String,
+    /// Epoch day the check was made.
+    pub day: i64,
+    /// Consecutive dark/unverified checks up to and
+    /// including this one.
+    pub dark_streak: u32,
+    /// The read path that produced the verdict.
+    pub probe: String,
+}
+
+/// Parse a `hub health` config value (v1.9.6): comma-separated
+/// `key=value` pairs, e.g. "verdict=dark, day=20783,
+/// dark_streak=2, probe=fleet-ssh". A record with no verdict
+/// parses to None — no cached verdict, never invented
+/// (the parse_top_consumers discipline, v1.9.4).
+pub fn parse_hub_health(v: Option<String>) -> Option<HubHealth> {
+    let v = v?;
+    let mut h = HubHealth { verdict: String::new(), day: 0, dark_streak: 0, probe: String::new() };
+    for part in v.split(',') {
+        if let Some((k, val)) = part.split_once('=') {
+            let val = val.trim();
+            match k.trim() {
+                "verdict" => h.verdict = val.to_string(),
+                "day" => h.day = val.parse().unwrap_or(0),
+                "dark_streak" => h.dark_streak = val.parse().unwrap_or(0),
+                "probe" => h.probe = val.to_string(),
+                _ => {}
+            }
+        }
+    }
+    if h.verdict.is_empty() { None } else { Some(h) }
+}
+
+/// The plan's hub-health line (v1.9.6): the cached verdict,
+/// its age, and — when the verdict has been dark long
+/// enough to act on — the named fallback. Escalation rule:
+/// a dark or unverified verdict at dark_streak >= 2 or age
+/// >= 1 day names the fallback read path (a direct ranch
+/// node or the awsbox relay) and directs consumers to read
+/// the cache instead of re-probing per sweep. A first dark
+/// check stands as the verdict until the next probe.
+pub fn hub_health_line(h: Option<&HubHealth>, today: i64) -> String {
+    match h {
+        None => "unavailable: no cached verdict \u{2014} probe once, cache the verdict, and read the cache thereafter; a probe-path failure is a transport finding, not a fresh disruption per sweep".to_string(),
+        Some(h) => {
+            let age = today - h.day;
+            if h.verdict == "alive" {
+                format!("alive (checked day {}, age {}d, via {})", h.day, age, h.probe)
+            } else if h.dark_streak >= 2 || age >= 1 {
+                format!("{} (checked day {}, age {}d, {} consecutive dark checks, via {}) \u{2014} ESCALATED: read coordinator status via the fallback path (a direct ranch node or the awsbox relay); do not re-probe the hub path per sweep until the cached verdict is refreshed", h.verdict, h.day, age, h.dark_streak, h.probe)
+            } else {
+                format!("{} (checked day {}, age {}d, via {}) \u{2014} first dark check; the cached verdict stands until the next scheduled probe", h.verdict, h.day, age, h.probe)
+            }
+        }
+    }
+}
+
 /// A volume as the probe measures it: the filesystem under a
 /// named root, in bytes. The gate judges THIS volume — not a
 /// quota remembered from another machine.
@@ -286,6 +353,10 @@ pub struct GateInputs {
     /// supply fixed seeds, so a plan is reproducible from
     /// its receipt.
     pub draw_seed: u64,
+    /// The cached hub-health verdict (v1.9.6), read by the
+    /// caller from its config record (`hub health`); None
+    /// when no verdict has been cached.
+    pub hub_health: Option<HubHealth>,
 }
 
 /// The gate's verdict, with its reasons kept as text: which lens
@@ -728,6 +799,10 @@ pub struct PlanData {
     /// evaluations 2026-12-04/05/06). Host snapshots are
     /// deliberately excluded: they move every run.
     pub input_fingerprint: String,
+    /// v1.9.6: the cached hub-health verdict line (see
+    /// hub_health_line) \u{2014} the verdict, its age, and the
+    /// named fallback when it escalates.
+    pub hub_health: String,
     pub ram_available_mb: f64,
     pub load1: f64,
     pub counts: (usize, usize, usize), // video, build, light
@@ -915,6 +990,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         fp_src.push_str(&format!("hist:{}:{}:{}\n", h.day, h.used_gb, h.files));
     }
     let input_fingerprint = crate::hash::hex(&crate::hash::sha256(fp_src.as_bytes()));
+    let hub_health = hub_health_line(gate.hub_health.as_ref(), current.day);
 
     PlanData {
         disk_date: String::new(), // caller stamps the reading's date text
@@ -936,6 +1012,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         forecast,
         red_remediation,
         input_fingerprint,
+        hub_health,
         ram_available_mb: host.0,
         load1: host.1,
         counts: (nv, nb, nl),
@@ -1034,6 +1111,7 @@ pub fn render(plan: &PlanData) -> String {
     ));
     out.push_str(&format!("  forecast:  {}\n", forecast_line(plan)));
     out.push_str(&format!("  input fingerprint: {}\n", plan.input_fingerprint));
+    out.push_str(&format!("  hub health: {}\n", plan.hub_health));
     if !plan.red_remediation.is_empty() {
         out.push_str(&format!("  red remediation: {}\n", plan.red_remediation.join("; ")));
     }
@@ -1082,7 +1160,7 @@ mod tests {
     /// lens only (no volume supplied in most unit fixtures), file
     /// lens at the standard counts.
     fn gin() -> GateInputs {
-        GateInputs { volume: None, files_root: "/staging".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42 }
+        GateInputs { volume: None, files_root: "/staging".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None }
     }
     /// The old world's configuration: the quota lens on at the
     /// VM's 95/102 GB ceiling. Every pre-v1.0.2 gate expectation is
@@ -1090,7 +1168,7 @@ mod tests {
     fn gin_quota() -> GateInputs {
         let mut config = GateConfig::default();
         config.quota_on = true;
-        GateInputs { volume: None, files_root: "/staging".to_string(), config, roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42 }
+        GateInputs { volume: None, files_root: "/staging".to_string(), config, roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None }
     }
     fn vol(root: &str, total: u64, used: u64, free: u64) -> Volume {
         Volume { root: root.to_string(), total_bytes: total, used_bytes: used, free_bytes: free }
@@ -1238,7 +1316,7 @@ mod tests {
         // same numbers are what they are: a healthy volume.
         let gib = 1_073_741_824u64;
         let v = vol("/", 3_586 * gib, 754 * gib, 2_700 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42 };
+        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None };
         let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &obs(1, 808.96, "GREEN", 6), &[], (0.0, 0.0), &g);
         assert_eq!(p.byte_gate, "GREEN");
         assert_eq!(p.disk_gate, "GREEN");
@@ -1423,7 +1501,7 @@ mod tests {
         // horizon, so no crossing at all.
         let gib = 1_073_741_824u64;
         let v = vol("/", 3_586 * gib, 754 * gib, 2_700 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42 };
+        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None };
         let hist = vec![obs(1, 809.07, "GREEN", 6), obs(2, 809.13, "GREEN", 6)];
         let cur = obs(2, 809.13, "GREEN", 6);
         let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &cur, &hist, (0.0, 0.0), &g);
@@ -1447,7 +1525,7 @@ mod tests {
         let gib = 1_073_741_824u64;
         let total = 100 * gib;
         let v = vol("/data", total, 88 * gib, 12 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/data".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42 };
+        let g = GateInputs { volume: Some(v), files_root: "/data".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None };
         let hist = vec![obs(1, 85.0, "AMBER", 10), obs(2, 90.0, "AMBER", 10)];
         let f = forecast_gate(&hist, &g.config, Some(total));
         assert!(f.available);
@@ -1661,5 +1739,52 @@ mod tests {
         assert!(out.contains("[1.1.1/1.1.1/1.1.1] film encode"), "task line missing:\n{}", out);
         assert!(out.contains("disk gate: GREEN"), "gate line missing:\n{}", out);
         assert!(out.contains("900000 files under /staging"), "file line must name the counted root:\n{}", out);
+    }
+
+    // v1.9.6: the cached hub-health verdict.
+    #[test]
+    fn hub_health_parse_full_and_absent() {
+        let h = parse_hub_health(Some("verdict=dark, day=20783, dark_streak=2, probe=fleet-ssh".to_string())).unwrap();
+        assert_eq!(h.verdict, "dark");
+        assert_eq!(h.day, 20783);
+        assert_eq!(h.dark_streak, 2);
+        assert_eq!(h.probe, "fleet-ssh");
+        assert!(parse_hub_health(None).is_none());
+        assert!(parse_hub_health(Some("day=20783, probe=fleet-ssh".to_string())).is_none(), "no verdict -> no cached verdict, never invented");
+    }
+
+    #[test]
+    fn hub_health_escalates_on_streak_and_age() {
+        let h = HubHealth { verdict: "dark".to_string(), day: 20783, dark_streak: 2, probe: "fleet-ssh".to_string() };
+        let line = hub_health_line(Some(&h), 20783);
+        assert!(line.contains("ESCALATED"), "{line}");
+        assert!(line.contains("fallback path"), "{line}");
+        let stale = HubHealth { verdict: "unverified".to_string(), day: 20780, dark_streak: 1, probe: "relay".to_string() };
+        assert!(hub_health_line(Some(&stale), 20783).contains("ESCALATED"), "age >= 1 day escalates");
+    }
+
+    #[test]
+    fn hub_health_first_dark_and_alive_do_not_escalate() {
+        let h = HubHealth { verdict: "dark".to_string(), day: 20783, dark_streak: 1, probe: "fleet-ssh".to_string() };
+        let line = hub_health_line(Some(&h), 20783);
+        assert!(!line.contains("ESCALATED"), "{line}");
+        assert!(line.contains("cached verdict stands"), "{line}");
+        let a = HubHealth { verdict: "alive".to_string(), day: 20782, dark_streak: 0, probe: "fleet-ssh".to_string() };
+        let line = hub_health_line(Some(&a), 20783);
+        assert!(line.starts_with("alive"), "{line}");
+        assert!(line.contains("age 1d"), "{line}");
+    }
+
+    #[test]
+    fn hub_health_plan_carries_the_line() {
+        let mut g = gin();
+        g.hub_health = Some(HubHealth { verdict: "dark".to_string(), day: 0, dark_streak: 3, probe: "fleet-ssh".to_string() });
+        let cur = DiskObs { day: 0, used_gb: 10.0, level: "GREEN".to_string(), files: 10, top: Vec::new() };
+        let p = compute(&[], &cur, &[], (1024.0, 0.5), &g);
+        assert!(p.hub_health.contains("ESCALATED"), "{:?}", p.hub_health);
+        let out = render(&p);
+        assert!(out.contains(&format!("hub health: {}", p.hub_health)), "render:\n{out}");
+        let p2 = compute(&[], &cur, &[], (1024.0, 0.5), &gin());
+        assert!(p2.hub_health.contains("no cached verdict"), "{:?}", p2.hub_health);
     }
 }
