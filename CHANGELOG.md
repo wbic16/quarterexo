@@ -1,3 +1,55 @@
+## v1.9.7 — 2026-12-08 (the forecast names a growth spike)
+
+Motivating finding — the 2026-12-08 evaluation of 2026-12-07
+(EVALUATIONS.md, 2026-12-08 section): disk-watch recorded
++35,769 files in one interval (97.82 GB / 1,365,803 files →
+99.56 GB / 1,401,572 files), ~2.7× the recent rate, taking the
+count to 101,572 past file-RED — while the forecast, rating
+the median of the recent intervals by design (v1.2.1), barely
+moved. The median is the right rate for crossing projections
+and the wrong instrument for noticing a spike: the plan said
+the same thing the day before the spike and the day after.
+
+What v1.9.7 does (one change: the forecast detects spikes):
+
+- `forecast_gate` now also compares the latest interval's
+  rates against the median of the prior intervals in its
+  window (the baseline). A lens spikes when its latest rate
+  reaches `GROWTH_SPIKE_MULTIPLE` (2.5×) of its baseline AND
+  clears an absolute floor — `GROWTH_SPIKE_MIN_FILES_PER_DAY`
+  (20,000 files/day) or `GROWTH_SPIKE_MIN_GB_PER_DAY`
+  (5 GB/day) — so a tiny baseline cannot manufacture a spike
+  out of noise, and a flat baseline still lets a real jump
+  over the floor flag.
+- The Forecast carries the result as a `growth_spike` value
+  (the latest and baseline rates per lens, the lenses that
+  spiked, and the largest multiple). `plan::compute` renders
+  it as a `growth_spike` line in PlanData, the human plan's
+  forecast line names the spike, its size, and its multiple,
+  and the plan record carries a `growth spike` field beside
+  `hub health`.
+- The median still rates every crossing projection,
+  unchanged: the spike is reported beside the projections,
+  never folded into them, so a one-day spike cannot whipsaw
+  the crossings the median was built to hold still (v1.2.1).
+- Degradation stays honest: a history with fewer than two
+  intervals has no baseline and reports no spike; a missing
+  or single-row history still degrades the whole forecast
+  to unavailable — never invented.
+- Tests: the real 2026-12-06 → 2026-12-07 series flags a
+  file spike at 2.7× (and renders it in the plan), a steady
+  series stays unflagged, a byte spike over its floor
+  flags, a large multiple under the absolute floor does
+  not, a two-observation history reports no spike, and a
+  single-row history stays unavailable.
+- Version: Cargo 1.9.6 → 1.9.7; VERSION v1.9.7 (PLAN_VERSION
+  derives from Cargo). No other behavior changes.
+- Build placement: the hub was over its load/thermal gate
+  tonight (load 15.32, Tctl 88.1 °C), so this version was
+  built and tested on rock-mountain (load 1.13, Tctl
+  36.1 °C). Checks: see the EVALUATIONS.md 2026-12-08
+  section's ship record in the nightly register.
+
 ## v1.9.6 — 2026-12-07 (the plan carries a cached hub-health verdict)
 
 Motivating finding — the 2026-12-07 evaluation of 2026-12-06

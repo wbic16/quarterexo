@@ -533,6 +533,110 @@ pub struct TaskInput {
     pub request: String,
 }
 
+/// A one-interval growth spike (v1.9.7): the latest
+/// interval's rates against the median of the prior
+/// intervals in the forecast window (the baseline). The
+/// median rates the crossings and, by design (v1.2.1),
+/// a single-interval spike moves it not at all — correct
+/// for projections, blind for noticing. The 2026-12-07
+/// interval grew +35,769 files (~2.7x the recent rate)
+/// while the projected crossings barely moved: a spike
+/// day read as a trend point. The spike is reported
+/// beside the projections, never folded into them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GrowthSpike {
+    /// Latest interval's file rate (files/day).
+    pub latest_files_per_day: f64,
+    /// Latest interval's byte rate (GB/day).
+    pub latest_gb_per_day: f64,
+    /// Baseline file rate: median of the prior intervals.
+    pub baseline_files_per_day: f64,
+    /// Baseline byte rate: median of the prior intervals.
+    pub baseline_gb_per_day: f64,
+    /// The largest latest/baseline multiple among the
+    /// lenses that spiked (0.0 when a spiking lens's
+    /// baseline was flat or falling, so no multiple
+    /// exists to state).
+    pub multiple: f64,
+    /// Which lenses spiked.
+    pub files: bool,
+    pub bytes: bool,
+}
+
+/// Spike thresholds (v1.9.7). A lens spikes when its
+/// latest rate reaches GROWTH_SPIKE_MULTIPLE times its
+/// baseline AND clears its absolute floor. The multiple
+/// keeps a spike a spike (a departure from the series'
+/// own recent behaviour, not a fixed size); the floor
+/// keeps a tiny baseline from manufacturing one out of
+/// noise (3x of almost nothing is almost nothing).
+pub const GROWTH_SPIKE_MULTIPLE: f64 = 2.5;
+pub const GROWTH_SPIKE_MIN_FILES_PER_DAY: f64 = 20_000.0;
+pub const GROWTH_SPIKE_MIN_GB_PER_DAY: f64 = 5.0;
+
+/// Detect a spike in the latest interval. `intervals` is
+/// the window's interval count: fewer than two intervals
+/// means there is no prior interval to rate a baseline
+/// from, so no spike is reported — a spike is defined
+/// against a recent rate, and an undefined baseline is
+/// never invented.
+pub fn detect_growth_spike(latest_files: f64, latest_gb: f64, baseline_files: f64, baseline_gb: f64, intervals: usize) -> Option<GrowthSpike> {
+    if intervals < 2 {
+        return None;
+    }
+    let lens = |latest: f64, baseline: f64, floor: f64| -> Option<f64> {
+        if latest < floor {
+            return None;
+        }
+        if baseline > 0.0 && latest < GROWTH_SPIKE_MULTIPLE * baseline {
+            return None;
+        }
+        Some(if baseline > 0.0 { latest / baseline } else { 0.0 })
+    };
+    let f = lens(latest_files, baseline_files, GROWTH_SPIKE_MIN_FILES_PER_DAY);
+    let b = lens(latest_gb, baseline_gb, GROWTH_SPIKE_MIN_GB_PER_DAY);
+    if f.is_none() && b.is_none() {
+        return None;
+    }
+    Some(GrowthSpike {
+        latest_files_per_day: latest_files,
+        latest_gb_per_day: latest_gb,
+        baseline_files_per_day: baseline_files,
+        baseline_gb_per_day: baseline_gb,
+        multiple: f.unwrap_or(0.0).max(b.unwrap_or(0.0)),
+        files: f.is_some(),
+        bytes: b.is_some(),
+    })
+}
+
+/// The plan's growth-spike line (v1.9.7): the spike, its
+/// size, and its multiple — or, when the forecast ran,
+/// the statement that the latest interval stayed inside
+/// the recent rate envelope. An unavailable forecast
+/// says so; nothing is invented either way.
+pub fn growth_spike_line(f: &Forecast) -> String {
+    if !f.available {
+        return "unavailable: disk-watch history missing or single-row".to_string();
+    }
+    match &f.growth_spike {
+        None => "none: the latest interval is within the recent rate envelope (no lens at 2.5x its baseline over its floor)".to_string(),
+        Some(sp) => {
+            let mut lenses: Vec<&str> = Vec::new();
+            if sp.files { lenses.push("files"); }
+            if sp.bytes { lenses.push("bytes"); }
+            let mult = if sp.multiple > 0.0 {
+                format!("{:.1}x the recent rate", sp.multiple)
+            } else {
+                "from a flat or falling recent rate".to_string()
+            };
+            format!(
+                "GROWTH SPIKE ({}): latest interval {:+.0} files/day and {:+.2} GB/day against recent medians {:+.0} files/day and {:+.2} GB/day \u{2014} {}; the crossing projections still rate the median, not the spike",
+                lenses.join("+"), sp.latest_files_per_day, sp.latest_gb_per_day, sp.baseline_files_per_day, sp.baseline_gb_per_day, mult
+            )
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Forecast {
     pub available: bool,
@@ -553,6 +657,13 @@ pub struct Forecast {
     pub nearest_red_days: Option<f64>,
     pub file_amber_days: Option<f64>,
     pub byte_amber_days: Option<f64>,
+    /// v1.9.7: a one-interval growth spike in the latest
+    /// interval, rated against the prior intervals'
+    /// median (see GrowthSpike); None when the latest
+    /// interval stayed inside the recent rate envelope,
+    /// or when the history holds too few intervals to
+    /// define a baseline.
+    pub growth_spike: Option<GrowthSpike>,
 }
 
 impl Forecast {
@@ -569,6 +680,7 @@ impl Forecast {
             nearest_red_days: None,
             file_amber_days: None,
             byte_amber_days: None,
+            growth_spike: None,
         }
     }
 }
@@ -655,6 +767,16 @@ pub fn forecast_gate(history: &[DiskObs], cfg: &GateConfig, total_bytes: Option<
         gb_rates.push((pair[1].used_gb - pair[0].used_gb) / ispan);
         fc_rates.push((pair[1].files as f64 - pair[0].files as f64) / ispan);
     }
+    // v1.9.7: the latest interval's rates and the baseline
+    // (the median of the prior intervals in the window),
+    // captured before the medians below consume the rate
+    // vectors. With fewer than two intervals there is no
+    // baseline and the detector reports no spike.
+    let latest_fc = fc_rates.last().copied().unwrap_or(0.0);
+    let latest_gb = gb_rates.last().copied().unwrap_or(0.0);
+    let baseline_fc = if fc_rates.len() > 1 { median(&mut fc_rates[..fc_rates.len() - 1].to_vec()) } else { 0.0 };
+    let baseline_gb = if gb_rates.len() > 1 { median(&mut gb_rates[..gb_rates.len() - 1].to_vec()) } else { 0.0 };
+    let growth_spike = detect_growth_spike(latest_fc, latest_gb, baseline_fc, baseline_gb, gb_rates.len());
     let intervals = gb_rates.len();
     let gb_rate = median(&mut gb_rates);
     let fc_rate = median(&mut fc_rates);
@@ -751,6 +873,7 @@ pub fn forecast_gate(history: &[DiskObs], cfg: &GateConfig, total_bytes: Option<
         nearest_red_days: near_red_days.map(round2),
         file_amber_days: file_amber_days.map(round2),
         byte_amber_days: byte_amber.map(round2),
+        growth_spike,
     }
 }
 
@@ -803,6 +926,10 @@ pub struct PlanData {
     /// hub_health_line) \u{2014} the verdict, its age, and the
     /// named fallback when it escalates.
     pub hub_health: String,
+    /// v1.9.7: the growth-spike line (see
+    /// growth_spike_line) \u{2014} the spike, its size, and
+    /// its multiple, or the no-spike statement.
+    pub growth_spike: String,
     pub ram_available_mb: f64,
     pub load1: f64,
     pub counts: (usize, usize, usize), // video, build, light
@@ -991,6 +1118,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
     }
     let input_fingerprint = crate::hash::hex(&crate::hash::sha256(fp_src.as_bytes()));
     let hub_health = hub_health_line(gate.hub_health.as_ref(), current.day);
+    let growth_spike = growth_spike_line(&forecast);
 
     PlanData {
         disk_date: String::new(), // caller stamps the reading's date text
@@ -1013,6 +1141,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         red_remediation,
         input_fingerprint,
         hub_health,
+        growth_spike,
         ram_available_mb: host.0,
         load1: host.1,
         counts: (nv, nb, nl),
@@ -1067,8 +1196,8 @@ fn forecast_line(plan: &PlanData) -> String {
     } else {
         format!("median of {} intervals, {} d", f.intervals, f.span_days as i64)
     };
-    format!(
-        "growth {:+.0} files/day, {:+.2} GB/day ({}) — nearest crossing: {} in {}; file AMBER {}, byte AMBER {}",
+    let mut line = format!(
+        "growth {:+.0} files/day, {:+.2} GB/day ({}) \u{2014} nearest crossing: {} in {}; file AMBER {}, byte AMBER {}",
         f.files_per_day,
         f.gb_per_day,
         basis,
@@ -1076,7 +1205,19 @@ fn forecast_line(plan: &PlanData) -> String {
         fmt_days(f.nearest_days),
         fmt_days(f.file_amber_days),
         fmt_days(f.byte_amber_days)
-    )
+    );
+    if let Some(sp) = &f.growth_spike {
+        let mult = if sp.multiple > 0.0 {
+            format!("{:.1}x the recent rate", sp.multiple)
+        } else {
+            "from a flat or falling recent rate".to_string()
+        };
+        line.push_str(&format!(
+            " \u{2014} GROWTH SPIKE: latest interval {:+.0} files/day, {:+.2} GB/day ({})",
+            sp.latest_files_per_day, sp.latest_gb_per_day, mult
+        ));
+    }
+    line
 }
 
 /// Human-readable rendering of a plan (the v1 shape, kept). In the
@@ -1112,6 +1253,7 @@ pub fn render(plan: &PlanData) -> String {
     out.push_str(&format!("  forecast:  {}\n", forecast_line(plan)));
     out.push_str(&format!("  input fingerprint: {}\n", plan.input_fingerprint));
     out.push_str(&format!("  hub health: {}\n", plan.hub_health));
+    out.push_str(&format!("  growth spike: {}\n", plan.growth_spike));
     if !plan.red_remediation.is_empty() {
         out.push_str(&format!("  red remediation: {}\n", plan.red_remediation.join("; ")));
     }
@@ -1786,5 +1928,86 @@ mod tests {
         assert!(out.contains(&format!("hub health: {}", p.hub_health)), "render:\n{out}");
         let p2 = compute(&[], &cur, &[], (1024.0, 0.5), &gin());
         assert!(p2.hub_health.contains("no cached verdict"), "{:?}", p2.hub_health);
+    }
+
+    // v1.9.7: forecast growth-spike detection.
+    #[test]
+    fn growth_spike_flags_the_real_2026_12_07_interval() {
+        // The real disk-watch series, 2026-12-03 -> 2026-12-07
+        // (the 2026-12-08 nightly evaluation). Interval file
+        // rates: +13,955, +9,775, +13,099, +35,769 per day;
+        // the latest is ~2.7x the prior median (13,099).
+        let d = |day: i64| days_from_civil(2026, 12, day);
+        let hist = vec![
+            obs(d(3), 96.82, "GREEN", 1_328_974),
+            obs(d(4), 89.87, "GREEN", 1_342_929),
+            obs(d(5), 90.61, "GREEN", 1_352_704),
+            obs(d(6), 97.82, "AMBER", 1_365_803),
+            obs(d(7), 99.56, "GREEN", 1_401_572),
+        ];
+        let f = forecast_gate(&hist, &GateConfig::default(), None);
+        assert!(f.available);
+        let sp = f.growth_spike.clone().expect("the 2026-12-07 interval must flag as a spike");
+        assert!(sp.files, "the file lens spiked: {sp:?}");
+        assert!(!sp.bytes, "the byte lens did not: {sp:?}");
+        assert_eq!(sp.latest_files_per_day, 35769.0);
+        assert_eq!(sp.baseline_files_per_day, 13099.0);
+        assert!(sp.multiple > 2.7 && sp.multiple < 2.8, "multiple {}", sp.multiple);
+        // The plan carries and renders the spike.
+        let cur = obs(d(7), 99.56, "GREEN", 1_401_572);
+        let p = compute(&[], &cur, &hist, (1024.0, 0.5), &gin());
+        assert!(p.growth_spike.contains("GROWTH SPIKE"), "{:?}", p.growth_spike);
+        assert!(p.growth_spike.contains("35,769") || p.growth_spike.contains("35769"), "{:?}", p.growth_spike);
+        let out = render(&p);
+        assert!(out.contains("GROWTH SPIKE"), "render:\n{out}");
+    }
+
+    #[test]
+    fn growth_spike_steady_series_stays_unflagged() {
+        let d = |day: i64| days_from_civil(2026, 12, day);
+        let hist = vec![
+            obs(d(3), 90.00, "GREEN", 1_300_000),
+            obs(d(4), 90.70, "GREEN", 1_313_000),
+            obs(d(5), 91.40, "GREEN", 1_326_500),
+            obs(d(6), 92.10, "GREEN", 1_339_000),
+            obs(d(7), 92.80, "GREEN", 1_352_000),
+        ];
+        let f = forecast_gate(&hist, &GateConfig::default(), None);
+        assert!(f.available);
+        assert!(f.growth_spike.is_none(), "{:?}", f.growth_spike);
+        assert!(growth_spike_line(&f).starts_with("none"), "{}", growth_spike_line(&f));
+    }
+
+    #[test]
+    fn growth_spike_byte_lens_and_floor() {
+        // A byte spike over its floor flags on the byte lens.
+        let sp = detect_growth_spike(1_000.0, 18.0, 1_000.0, 2.0, 4).expect("byte spike");
+        assert!(sp.bytes && !sp.files, "{sp:?}");
+        assert!(sp.multiple > 8.9 && sp.multiple < 9.1, "{}", sp.multiple);
+        // A large multiple under the absolute floor is noise,
+        // not a spike: 3x of a near-zero baseline stays home.
+        assert!(detect_growth_spike(300.0, 0.3, 100.0, 0.1, 4).is_none());
+        // A flat baseline still lets a real jump flag.
+        let sp = detect_growth_spike(40_000.0, 0.5, 0.0, 0.5, 3).expect("flat-baseline spike");
+        assert!(sp.files && sp.multiple == 0.0, "{sp:?}");
+    }
+
+    #[test]
+    fn growth_spike_needs_a_baseline() {
+        // Two observations = one interval: no prior interval,
+        // no baseline, no spike — however large the jump.
+        let d = |day: i64| days_from_civil(2026, 12, day);
+        let hist = vec![
+            obs(d(6), 97.82, "GREEN", 1_365_803),
+            obs(d(7), 99.56, "GREEN", 1_401_572),
+        ];
+        let f = forecast_gate(&hist, &GateConfig::default(), None);
+        assert!(f.available);
+        assert!(f.growth_spike.is_none(), "{:?}", f.growth_spike);
+        // Single-row history: the whole forecast degrades.
+        let f1 = forecast_gate(&hist[1..], &GateConfig::default(), None);
+        assert!(!f1.available);
+        assert!(f1.growth_spike.is_none());
+        assert!(growth_spike_line(&f1).starts_with("unavailable"), "{}", growth_spike_line(&f1));
     }
 }

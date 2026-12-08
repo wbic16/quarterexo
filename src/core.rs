@@ -2437,6 +2437,7 @@ pub fn plan_cmd() -> i32 {
         ("red remediation", &data.red_remediation.join("; ")),
         ("input fingerprint", &data.input_fingerprint),
         ("hub health", &data.hub_health),
+        ("growth spike", &data.growth_spike),
         ("open tasks", &data.open_tasks().to_string()),
         ("tasks source", if tasks_source.is_empty() { "(none configured)" } else { &tasks_source }),
         ("observation", &fmt_coord(&oaddr)),

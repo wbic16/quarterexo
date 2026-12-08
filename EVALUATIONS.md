@@ -3,6 +3,97 @@
 Four-currency snapshots and counterfactual planner reviews, one section
 per night (skill: nightly-orchestrator).
 
+## 2026-12-08 — nightly evaluation of 2026-12-07 (ships v1.9.7)
+
+- **Disk:** a file-growth spike day. disk-watch history:
+  97.82 GB / 1,365,803 files (2026-12-06) → 99.56 GB /
+  1,401,572 files (2026-12-07) — +1.74 GB, +35,769 files
+  in one interval. The byte growth is unremarkable; the
+  file growth is ~2.7× the recent rate (+9,775 and
+  +13,099 files in the two prior intervals) and the count
+  now sits 101,572 PAST file-RED (1,300,000). Bytes sit
+  4.56 GB past quota-AMBER (95 GB) and 2.44 GB under
+  quota-RED (102 GB), yet disk-watch's own level reads
+  GREEN tonight (byte/quota anchored) — the instrument
+  disagreement named on prior nights continues, the file
+  lens still far ahead of the byte lens. Tonight's live
+  VM check: 101 GB used of 450 GB on this VM's
+  filesystem.
+- **CPU:** the VM stayed coordination-only: tonight's
+  snapshot load 3.74 / 1.99 / 1.63 on 1.5 shared CPUs
+  (a snapshot, not a trend). The hub ran hot again —
+  tonight aletheia-core reads load 15.32, Tctl 88.1 °C,
+  over the placement gate (it ran 12.3–14.5 through
+  2026-12-06) — so tonight's build placed on
+  rock-mountain (load 1.13, Tctl 36.1 °C at clone time),
+  the division of labor working as designed. The day's
+  heavy work (Nova Fox builds, Home films, Softmax
+  cycles) ran ranch/hub-side as placed.
+- **RAM:** 6 GB shared limit, same envelope. Tonight's
+  VM snapshot: ~1.96 GB MemAvailable, ~408 MB swap used
+  — recorded as a snapshot, not a trend. No heavy local
+  resident recorded on 2026-12-07.
+- **Inference:** the well-spent bulk was real: the Nova
+  Fox reframe ruling (EE 3080) and the Total Immersion
+  census correction (26 of 129 fully present, an
+  over-credit caught and corrected, not defended); Home
+  V12, V13, and V14 films; the Softmax instrument audit
+  (the local room and the old telemetry retired from
+  pricing on trace evidence, TLM5 kept as the instrument
+  that never lied, v58 seated with zero behavior change);
+  Lumora's hop loop and the delve.town duet. The waste
+  kept one known shape: ~144 task-progress ticks (5081 →
+  5224+) still re-verified unchanged register parity —
+  v1.9.5's `input_fingerprint` and v1.9.6's `hub_health`
+  are shipped, but the tick consumers do not read them
+  yet. That is an adoption gap, not a new planner gap,
+  named here so it is not re-diagnosed as new. The day's
+  stale-record incident (an archive claimed through
+  November that stops 2025-06-16, caught and corrected
+  in-call) is the same family: state re-asserted instead
+  of read from the record.
+- **Counterfactual:** the strongest case examined is
+  the forecast itself. The forecast gate rates growth
+  from the median of the recent intervals — by design
+  (v1.2.1), a single-interval spike moves the median
+  not at all until it is half the window. That damping
+  is correct for crossing projections, but it leaves the
+  plan blind in the other direction: the plan says the
+  same thing the day before a spike and the day after
+  one. On 2026-12-07 the latest interval grew +35,769
+  files (~2.7× the recent median rate) while the
+  projected crossings barely moved — a spike day read as
+  a trend point. A planner that also compares the latest
+  interval against the recent rate, and names the spike
+  when it clears a stated multiple over a stated floor,
+  would have flagged the day's one disk event the night
+  it happened. That is tonight's change (below).
+  Secondary case, examined and NOT tonight's change: the
+  tick herd (above) — its mechanisms shipped in v1.9.5
+  and v1.9.6; what remains is consumer adoption, which a
+  planner change cannot ship.
+- **Tonight's change:** v1.9.7 SHIPPED — the forecast
+  gains spike detection. `forecast_gate` now also rates
+  the latest interval against the median of the prior
+  intervals in its window: when the latest file rate
+  reaches 2.5× that baseline and clears 20,000
+  files/day (or the latest byte rate reaches 2.5× and
+  clears 5 GB/day), the Forecast carries a
+  `growth_spike` value and the plan — human rendering
+  and plan record alike — names the spike, its size, and
+  its multiple. The median still rates the crossings; the
+  spike is reported beside them, never folded into them.
+  A history with fewer than two intervals cannot define
+  a baseline and reports no spike; a missing or
+  single-row history still degrades to unavailable,
+  never invented. Worked in a fresh clone of
+  wbic16/quarterexo@exo on rock-mountain (parent HEAD
+  4e7a1b6 = v1.9.6) under Will's standing approval for
+  work inside wbic16/* clones (2026-11-27) — the hub was
+  over its load/thermal gate tonight, so the build
+  placed on the idle node. Checks and ship record follow
+  in the changelog. (EE 3333)
+
 ## 2026-12-07 — nightly evaluation of 2026-12-06 (ships v1.9.6)
 
 - **Disk:** the largest byte jump since 2026-12-02.
