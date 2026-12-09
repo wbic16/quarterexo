@@ -1,3 +1,46 @@
+## v1.9.8 — 2026-12-09 (the egress path gains a cached verdict)
+
+Motivating finding — the 2026-12-09 evaluation of 2026-12-08
+(EVALUATIONS.md, 2026-12-09 section): the VM's egress proxy
+failed from ~16:53 to ~18:29 CST — raw CONNECT attempts
+returned zero bytes while the listener still accepted TCP —
+and twelve straight failed ranch-path checks each re-derived
+the same dead transport, while dependent work (hop-500
+staging, the meter sync, mail) discovered the outage
+independently. hub_health (v1.9.6) caches a verdict for the
+hub, and the disk gates cache theirs; the VM→ranch path
+itself had no cached verdict.
+
+What v1.9.8 does (one change: the egress path gains a verdict):
+
+- New `EgressHealth` value in plan.rs, mirroring `HubHealth`:
+  verdict word ("ok" / "degraded" / "down"), the epoch day of
+  the check, the consecutive-failure streak, and the probe
+  that produced it. `parse_egress_health` reads the
+  `egress health` config value (comma-separated key=value,
+  the parse_hub_health discipline): a record with no verdict
+  parses to None — no cached verdict, never invented.
+- `egress_health_line` renders the plan's egress line: "ok"
+  stands plain with its age; "degraded" names the retry
+  discipline (once per epoch boundary, read the cache
+  between retries); "down" names the action at once — stop
+  re-probing, retry once per epoch boundary, hold
+  ranch-dependent dispatches until the cached verdict is
+  refreshed. No cached verdict degrades to "unavailable"
+  with the probe-once-cache-thereafter instruction.
+- The verdict rides the same three surfaces as hub_health:
+  `GateInputs.egress_health` in, `PlanData.egress_health`
+  through compute(), a `  egress health:` line in the human
+  plan, and an `egress health` field in the plan record
+  (core.rs, beside `hub health`).
+- Tests: parse full/absent, the down line naming the retry
+  discipline and the hold, ok/degraded lines carrying no
+  hold, and the plan carrying the line end to end (render +
+  the no-verdict degradation). Cargo version 1.9.7 → 1.9.8;
+  VERSION v1.9.8; PLAN_VERSION follows the manifest. No
+  other behavior changes.
+
+
 ## v1.9.7 — 2026-12-08 (the forecast names a growth spike)
 
 Motivating finding — the 2026-12-08 evaluation of 2026-12-07

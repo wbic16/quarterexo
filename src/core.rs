@@ -2380,6 +2380,9 @@ pub fn plan_cmd() -> i32 {
         // v1.9.6: the cached hub-health verdict, carried in
         // the config record beside `disk top` (v1.9.4).
         hub_health: plan::parse_hub_health(lattice::field(&cfg, "hub health")),
+        // v1.9.8: the cached egress-health verdict, carried
+        // in the config record beside `hub health`.
+        egress_health: plan::parse_egress_health(lattice::field(&cfg, "egress health")),
         draw_seed: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
@@ -2437,6 +2440,7 @@ pub fn plan_cmd() -> i32 {
         ("red remediation", &data.red_remediation.join("; ")),
         ("input fingerprint", &data.input_fingerprint),
         ("hub health", &data.hub_health),
+        ("egress health", &data.egress_health),
         ("growth spike", &data.growth_spike),
         ("open tasks", &data.open_tasks().to_string()),
         ("tasks source", if tasks_source.is_empty() { "(none configured)" } else { &tasks_source }),
