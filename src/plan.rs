@@ -300,6 +300,101 @@ pub fn egress_health_line(h: Option<&EgressHealth>, today: i64) -> String {
     }
 }
 
+/// A cached scheduler-load census (v1.9.9): the enabled-job
+/// count and the worst-minute cadence pile-up on the node
+/// that runs the scheduler, kept as a value so the plan
+/// judges the scheduler as a currency instead of discovering
+/// its cost per incident. On 2026-12-10 the hatch scheduler
+/// held ~110 enabled jobs and the VM ran load 4.64 on 4
+/// cores; the thinning that followed (staggering, removals)
+/// was ordered by hand because no gate named the scheduler
+/// as spent. The disk gate judges bytes and files; hub and
+/// egress health cache their verdicts; the scheduler \u{2014} a
+/// CPU/inference currency, spent in collisions \u{2014} had no
+/// census and no lines.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SchedulerLoad {
+    /// Enabled scheduled jobs in the census.
+    pub jobs: u64,
+    /// The most jobs due in any single minute of the cadence.
+    pub pileup: u64,
+    /// Epoch day the census was taken.
+    pub day: i64,
+    /// Who counted (e.g. "cron-registry").
+    pub source: String,
+}
+
+/// Parse a `scheduler load` config value (v1.9.9):
+/// comma-separated `key=value` pairs, e.g. "jobs=110,
+/// pileup=14, day=20790, source=cron-registry". A record
+/// with no job count parses to None \u{2014} no census, never
+/// invented (the parse_hub_health discipline, v1.9.6). A
+/// census of zero jobs is a real census and parses.
+pub fn parse_scheduler_load(v: Option<String>) -> Option<SchedulerLoad> {
+    let v = v?;
+    let mut jobs: Option<u64> = None;
+    let mut l = SchedulerLoad { jobs: 0, pileup: 0, day: 0, source: String::new() };
+    for part in v.split(',') {
+        if let Some((k, val)) = part.split_once('=') {
+            let val = val.trim();
+            match k.trim() {
+                "jobs" => jobs = val.parse().ok(),
+                "pileup" => l.pileup = val.parse().unwrap_or(0),
+                "day" => l.day = val.parse().unwrap_or(0),
+                "source" => l.source = val.to_string(),
+                _ => {}
+            }
+        }
+    }
+    jobs.map(|j| {
+        l.jobs = j;
+        l
+    })
+}
+
+/// The plan's scheduler-load line (v1.9.9): the census, its
+/// age, and the gate's word on it. The lines are the disk
+/// gate's AMBER/RED discipline applied to the scheduler:
+/// the worse of the two lenses (enabled jobs, worst-minute
+/// pile-up) names the level, judged against GateConfig's
+/// scheduler thresholds. AMBER names the staggering duty;
+/// RED names the stop \u{2014} no new jobs until a thinning pass
+/// retires or staggers the pile-up. No census degrades to
+/// "unavailable" with the count-once-cache-thereafter
+/// instruction (the hub/egress discipline).
+pub fn scheduler_load_line(l: Option<&SchedulerLoad>, cfg: &GateConfig, today: i64) -> String {
+    match l {
+        None => "unavailable: no cached census \u{2014} count enabled jobs and the worst-minute pile-up once, cache the census, and read the cache thereafter; an uncounted scheduler is an unjudged currency".to_string(),
+        Some(l) => {
+            let age = today - l.day;
+            let job_sev = if l.jobs >= cfg.sched_red_jobs {
+                2
+            } else if l.jobs >= cfg.sched_amber_jobs {
+                1
+            } else {
+                0
+            };
+            let pile_sev = if l.pileup >= cfg.sched_red_pileup {
+                2
+            } else if l.pileup >= cfg.sched_amber_pileup {
+                1
+            } else {
+                0
+            };
+            let level = gate_word(job_sev.max(pile_sev));
+            let census = format!(
+                "{} enabled jobs, worst minute carries {} (census day {}, age {}d, via {})",
+                l.jobs, l.pileup, l.day, age, l.source
+            );
+            match level {
+                "RED" => format!("{} \u{2014} {} \u{2014} RED: no new jobs until a thinning pass retires or staggers the pile-up; the scheduler is a CPU/inference currency and it is overdrawn", level, census),
+                "AMBER" => format!("{} \u{2014} {} \u{2014} stagger new jobs onto quiet minutes before adding more; the scheduler is a CPU/inference currency and it is spent like one", level, census),
+                _ => format!("{} \u{2014} {}", level, census),
+            }
+        }
+    }
+}
+
 /// A volume as the probe measures it: the filesystem under a
 /// named root, in bytes. The gate judges THIS volume — not a
 /// quota remembered from another machine.
@@ -345,6 +440,14 @@ pub struct GateConfig {
     pub file_amber: u64,
     /// File lens: RED at this many files.
     pub file_red: u64,
+    /// Scheduler lens (v1.9.9): AMBER at this many enabled jobs.
+    pub sched_amber_jobs: u64,
+    /// Scheduler lens: RED at this many enabled jobs.
+    pub sched_red_jobs: u64,
+    /// Scheduler lens: AMBER when the worst minute carries this many jobs.
+    pub sched_amber_pileup: u64,
+    /// Scheduler lens: RED when the worst minute carries this many jobs.
+    pub sched_red_pileup: u64,
 }
 
 impl Default for GateConfig {
@@ -358,6 +461,10 @@ impl Default for GateConfig {
             quota_red_gb: 102.0,
             file_amber: 1_100_000,
             file_red: 1_300_000,
+            sched_amber_jobs: 60,
+            sched_red_jobs: 100,
+            sched_amber_pileup: 4,
+            sched_red_pileup: 8,
         }
     }
 }
@@ -367,7 +474,9 @@ impl GateConfig {
     /// `key: value` lines; the caller supplies the reader so this
     /// module stays free of lattice mechanics). Keys:
     /// volume_lens, disk_gate_free_amber_pct, disk_gate_free_red_pct,
-    /// quota_lens, quota_amber_gb, quota_red_gb, file_amber, file_red.
+    /// quota_lens, quota_amber_gb, quota_red_gb, file_amber, file_red,
+    /// scheduler_gate_amber_jobs, scheduler_gate_red_jobs,
+    /// scheduler_gate_amber_pileup, scheduler_gate_red_pileup.
     pub fn from_lookup<F: Fn(&str) -> Option<String>>(get: F) -> GateConfig {
         let mut cfg = GateConfig::default();
         let on = |v: &str| v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true");
@@ -394,6 +503,18 @@ impl GateConfig {
         }
         if let Some(v) = get("file_red").and_then(|s| s.parse().ok()) {
             cfg.file_red = v;
+        }
+        if let Some(v) = get("scheduler_gate_amber_jobs").and_then(|s| s.parse().ok()) {
+            cfg.sched_amber_jobs = v;
+        }
+        if let Some(v) = get("scheduler_gate_red_jobs").and_then(|s| s.parse().ok()) {
+            cfg.sched_red_jobs = v;
+        }
+        if let Some(v) = get("scheduler_gate_amber_pileup").and_then(|s| s.parse().ok()) {
+            cfg.sched_amber_pileup = v;
+        }
+        if let Some(v) = get("scheduler_gate_red_pileup").and_then(|s| s.parse().ok()) {
+            cfg.sched_red_pileup = v;
         }
         cfg
     }
@@ -429,6 +550,10 @@ pub struct GateInputs {
     /// the caller from its config record (`egress health`);
     /// None when no verdict has been cached.
     pub egress_health: Option<EgressHealth>,
+    /// The cached scheduler-load census (v1.9.9), read by
+    /// the caller from its config record (`scheduler load`);
+    /// None when no census has been cached.
+    pub scheduler_load: Option<SchedulerLoad>,
 }
 
 /// The gate's verdict, with its reasons kept as text: which lens
@@ -1002,6 +1127,10 @@ pub struct PlanData {
     /// egress_health_line) \u{2014} the verdict, its age, and
     /// the retry discipline when the path is down.
     pub egress_health: String,
+    /// v1.9.9: the scheduler-load line (see
+    /// scheduler_load_line) \u{2014} the census, its age, and
+    /// the gate's word, with its named action at AMBER/RED.
+    pub scheduler_load: String,
     /// v1.9.7: the growth-spike line (see
     /// growth_spike_line) \u{2014} the spike, its size, and
     /// its multiple, or the no-spike statement.
@@ -1195,6 +1324,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
     let input_fingerprint = crate::hash::hex(&crate::hash::sha256(fp_src.as_bytes()));
     let hub_health = hub_health_line(gate.hub_health.as_ref(), current.day);
     let egress_health = egress_health_line(gate.egress_health.as_ref(), current.day);
+    let scheduler_load = scheduler_load_line(gate.scheduler_load.as_ref(), &gate.config, current.day);
     let growth_spike = growth_spike_line(&forecast);
 
     PlanData {
@@ -1219,6 +1349,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         input_fingerprint,
         hub_health,
         egress_health,
+        scheduler_load,
         growth_spike,
         ram_available_mb: host.0,
         load1: host.1,
@@ -1332,6 +1463,7 @@ pub fn render(plan: &PlanData) -> String {
     out.push_str(&format!("  input fingerprint: {}\n", plan.input_fingerprint));
     out.push_str(&format!("  hub health: {}\n", plan.hub_health));
     out.push_str(&format!("  egress health: {}\n", plan.egress_health));
+    out.push_str(&format!("  scheduler load: {}\n", plan.scheduler_load));
     out.push_str(&format!("  growth spike: {}\n", plan.growth_spike));
     if !plan.red_remediation.is_empty() {
         out.push_str(&format!("  red remediation: {}\n", plan.red_remediation.join("; ")));
@@ -1381,7 +1513,7 @@ mod tests {
     /// lens only (no volume supplied in most unit fixtures), file
     /// lens at the standard counts.
     fn gin() -> GateInputs {
-        GateInputs { volume: None, files_root: "/staging".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None }
+        GateInputs { volume: None, files_root: "/staging".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None }
     }
     /// The old world's configuration: the quota lens on at the
     /// VM's 95/102 GB ceiling. Every pre-v1.0.2 gate expectation is
@@ -1389,7 +1521,7 @@ mod tests {
     fn gin_quota() -> GateInputs {
         let mut config = GateConfig::default();
         config.quota_on = true;
-        GateInputs { volume: None, files_root: "/staging".to_string(), config, roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None }
+        GateInputs { volume: None, files_root: "/staging".to_string(), config, roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None }
     }
     fn vol(root: &str, total: u64, used: u64, free: u64) -> Volume {
         Volume { root: root.to_string(), total_bytes: total, used_bytes: used, free_bytes: free }
@@ -1537,7 +1669,7 @@ mod tests {
         // same numbers are what they are: a healthy volume.
         let gib = 1_073_741_824u64;
         let v = vol("/", 3_586 * gib, 754 * gib, 2_700 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None };
+        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None };
         let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &obs(1, 808.96, "GREEN", 6), &[], (0.0, 0.0), &g);
         assert_eq!(p.byte_gate, "GREEN");
         assert_eq!(p.disk_gate, "GREEN");
@@ -1722,7 +1854,7 @@ mod tests {
         // horizon, so no crossing at all.
         let gib = 1_073_741_824u64;
         let v = vol("/", 3_586 * gib, 754 * gib, 2_700 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None };
+        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None };
         let hist = vec![obs(1, 809.07, "GREEN", 6), obs(2, 809.13, "GREEN", 6)];
         let cur = obs(2, 809.13, "GREEN", 6);
         let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &cur, &hist, (0.0, 0.0), &g);
@@ -1746,7 +1878,7 @@ mod tests {
         let gib = 1_073_741_824u64;
         let total = 100 * gib;
         let v = vol("/data", total, 88 * gib, 12 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/data".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None };
+        let g = GateInputs { volume: Some(v), files_root: "/data".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None };
         let hist = vec![obs(1, 85.0, "AMBER", 10), obs(2, 90.0, "AMBER", 10)];
         let f = forecast_gate(&hist, &g.config, Some(total));
         assert!(f.available);
@@ -1975,6 +2107,35 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn scheduler_load_parse_full_and_absent() {
+        let l = parse_scheduler_load(Some("jobs=110, pileup=14, day=20790, source=cron-registry".to_string())).unwrap();
+        assert_eq!(l.jobs, 110);
+        assert_eq!(l.pileup, 14);
+        assert_eq!(l.day, 20790);
+        assert_eq!(l.source, "cron-registry");
+        assert!(parse_scheduler_load(None).is_none());
+        assert!(parse_scheduler_load(Some("pileup=3, day=20790".to_string())).is_none(), "no job count -> no census, never invented");
+        let empty = parse_scheduler_load(Some("jobs=0, pileup=0, day=20790, source=cron-registry".to_string())).unwrap();
+        assert_eq!(empty.jobs, 0, "a census of zero jobs is a real census");
+    }
+
+    #[test]
+    fn scheduler_load_line_levels() {
+        let cfg = GateConfig::default();
+        let green = SchedulerLoad { jobs: 42, pileup: 3, day: 20790, source: "cron-registry".to_string() };
+        assert!(scheduler_load_line(Some(&green), &cfg, 20790).contains("GREEN"));
+        let amber = SchedulerLoad { jobs: 74, pileup: 3, day: 20790, source: "cron-registry".to_string() };
+        let line = scheduler_load_line(Some(&amber), &cfg, 20790);
+        assert!(line.contains("AMBER") && line.contains("stagger"), "amber names the staggering duty: {}", line);
+        let red = SchedulerLoad { jobs: 110, pileup: 14, day: 20790, source: "cron-registry".to_string() };
+        let line = scheduler_load_line(Some(&red), &cfg, 20790);
+        assert!(line.contains("RED") && line.contains("no new jobs"), "red names the stop: {}", line);
+        let piled = SchedulerLoad { jobs: 10, pileup: 9, day: 20790, source: "cron-registry".to_string() };
+        assert!(scheduler_load_line(Some(&piled), &cfg, 20790).contains("RED"), "the pile-up lens alone can fire RED");
+        assert!(scheduler_load_line(None, &cfg, 20790).contains("unavailable"));
+    }
+
     fn hub_health_escalates_on_streak_and_age() {
         let h = HubHealth { verdict: "dark".to_string(), day: 20783, dark_streak: 2, probe: "fleet-ssh".to_string() };
         let line = hub_health_line(Some(&h), 20783);

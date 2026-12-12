@@ -2383,6 +2383,9 @@ pub fn plan_cmd() -> i32 {
         // v1.9.8: the cached egress-health verdict, carried
         // in the config record beside `hub health`.
         egress_health: plan::parse_egress_health(lattice::field(&cfg, "egress health")),
+        // v1.9.9: the cached scheduler-load census, carried
+        // in the config record beside `egress health`.
+        scheduler_load: plan::parse_scheduler_load(lattice::field(&cfg, "scheduler load")),
         draw_seed: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
@@ -2441,6 +2444,7 @@ pub fn plan_cmd() -> i32 {
         ("input fingerprint", &data.input_fingerprint),
         ("hub health", &data.hub_health),
         ("egress health", &data.egress_health),
+        ("scheduler load", &data.scheduler_load),
         ("growth spike", &data.growth_spike),
         ("open tasks", &data.open_tasks().to_string()),
         ("tasks source", if tasks_source.is_empty() { "(none configured)" } else { &tasks_source }),

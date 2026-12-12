@@ -1,3 +1,42 @@
+## v1.9.9 — 2026-12-12 (the scheduler gains a census and lines)
+
+Motivating finding — the 2026-12-10 scheduler thinning and
+the 2026-12-11 evaluation: the hatch scheduler had grown to
+~110 enabled jobs with no gate on it; on 2026-12-10 the VM
+ran load 4.64 on 4 cores and Will ordered the scheduler
+thinned and staggered by hand. The 2026-12-11 evaluation
+named the missing instrument: the scheduler is a
+CPU/inference currency, and nothing read its balance. The
+disk gate judges bytes and files, hub_health (v1.9.6) and
+egress_health (v1.9.8) cache their verdicts; the scheduler
+had no census and no lines, so its cost was discovered per
+incident.
+
+What v1.9.9 does (one change: the scheduler-load gate):
+
+- New `SchedulerLoad` value in plan.rs: the enabled-job
+  count, the worst-minute cadence pile-up, the epoch day of
+  the census, and who counted. `parse_scheduler_load` reads
+  the `scheduler load` config value (comma-separated
+  key=value, the parse_hub_health discipline): a record
+  with no job count parses to None — no census, never
+  invented; a census of zero jobs is a real census.
+- `scheduler_load_line` renders the plan's scheduler line
+  with the disk gate's AMBER/RED discipline: the worse of
+  the two lenses (jobs, pile-up) names the level, judged
+  against GateConfig's scheduler thresholds (defaults:
+  AMBER at 60 jobs or a 4-job minute, RED at 100 jobs or an
+  8-job minute — the ~110-job state of 2026-12-10 reads
+  RED; all four are config keys). AMBER names the
+  staggering duty; RED names the stop — no new jobs until
+  a thinning pass retires or staggers the pile-up. No
+  census degrades to "unavailable" with the
+  count-once-cache-thereafter instruction.
+- The census is carried in GateInputs, the human plan
+  ("scheduler load:" beside "egress health:"), and the
+  plan record via a `scheduler load` config value,
+  exactly as egress_health rode in v1.9.8.
+
 ## v1.9.8 — 2026-12-09 (the egress path gains a cached verdict)
 
 Motivating finding — the 2026-12-09 evaluation of 2026-12-08
