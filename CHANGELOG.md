@@ -1,3 +1,51 @@
+## v1.9.10 — 2026-12-14 (the bounded capture gains a cached verdict)
+
+Motivating finding — the nightly evaluations of 2026-12-11,
+2026-12-12, and 2026-12-13: every Lumora wake re-diagnosed
+the same run-scoped Jenkins capture class from scratch
+(nf-run-b356–b374 on 2026-12-11, ~10 diagnoses; b394/b396/
+b397 on 2026-12-12, b397 twice; nf-run-b416 on 2026-12-13
+at EE 4516), each diagnosis concluding the same verdict —
+bounded, owned, self-terminating inside the 1,800 s
+survivor cap. hub_health (v1.9.6) caches the hub's verdict
+and egress_health (v1.9.8) the path's; a capture class had
+neither a verdict nor an expiry, so its cost was paid per
+wake in frontier inference. This change was designed in
+the 2026-12-13 evaluation (EE 4370); that night's ship
+failed on an execution-risk gate in the detached session,
+recorded plainly in EVALUATIONS.md, and v1.9.10 ships
+tonight instead — one night late, named as such.
+
+What v1.9.10 does (one change: the capture-verdict cache):
+
+- New `CaptureVerdict` value in plan.rs: the verdict word
+  ("accounted", "expired", "unknown"), the run-scoped
+  capture tag, the capture's age in seconds at the last
+  diagnosis, its bound in seconds, and the probe that
+  produced the verdict. `parse_capture_verdict` reads the
+  `capture verdict` config value (comma-separated
+  key=value, the parse_hub_health discipline): a record
+  with no verdict or no tag parses to None — no cached
+  verdict, never invented; bound_s defaults to the
+  1,800 s survivor cap.
+- `capture_verdict_line` renders the plan's capture line:
+  an accounted verdict inside its bound reads as accounted
+  — read the cached verdict, do not re-diagnose this
+  capture; an accounted verdict past its bound, or an
+  expired verdict, reads EXPIRED — the capture has
+  outlived its bound, treat it as a new incident and name
+  its spawner; no verdict degrades to "unavailable" with
+  the diagnose-once-cache-thereafter instruction.
+- The verdict is carried in GateInputs, the human plan
+  ("capture verdict:" beside "scheduler load:"), and the
+  plan record via a `capture verdict` config value,
+  exactly as egress_health rode in v1.9.8.
+- Tests: parse full/absent/no-verdict/no-tag plus the
+  bound default; accounted-inside-bound reads the cache;
+  past-bound and expired verdicts read EXPIRED; the plan
+  carries and renders the line. Cargo 1.9.9 → 1.9.10;
+  VERSION v1.9.10 (PLAN_VERSION follows Cargo).
+
 ## v1.9.9 — 2026-12-12 (the scheduler gains a census and lines)
 
 Motivating finding — the 2026-12-10 scheduler thinning and

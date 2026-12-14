@@ -395,6 +395,83 @@ pub fn scheduler_load_line(l: Option<&SchedulerLoad>, cfg: &GateConfig, today: i
     }
 }
 
+/// A cached bounded-capture verdict (v1.9.10): the last
+/// diagnosis of a run-scoped capture class (a Jenkins
+/// screenshot/capture run, tagged e.g. nf-run-b416), kept
+/// as a value so every consumer reads the same stamped
+/// verdict instead of re-diagnosing the capture per wake.
+/// The nightly evaluations of 2026-12-11 and 2026-12-12
+/// named the gap — every Lumora wake re-diagnosed the
+/// same bounded-capture class from scratch (~10 diagnoses
+/// on 2026-12-11; b394/b396/b397 on 2026-12-12, b397 twice)
+/// — and 2026-12-13 ran it again (nf-run-b416, EE 4516).
+/// hub_health (v1.9.6) caches the hub's verdict and
+/// egress_health (v1.9.8) the path's; a capture class had
+/// neither a verdict nor an expiry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CaptureVerdict {
+    /// The verdict word: "accounted", "expired", or "unknown".
+    pub verdict: String,
+    /// The run-scoped capture tag (e.g. "nf-run-b416").
+    pub tag: String,
+    /// The capture's age in seconds at the last diagnosis.
+    pub age_s: u64,
+    /// The capture's bound in seconds (the survivor cap).
+    pub bound_s: u64,
+    /// The read path that produced the verdict.
+    pub probe: String,
+}
+
+/// Parse a `capture verdict` config value (v1.9.10):
+/// comma-separated `key=value` pairs, e.g.
+/// "verdict=accounted, tag=nf-run-b416, age_s=357,
+/// bound_s=1800, probe=lumora-lane-d". A record with no
+/// verdict or no tag parses to None — no cached verdict,
+/// never invented (the parse_hub_health discipline,
+/// v1.9.6). bound_s defaults to the 1,800 s survivor cap.
+pub fn parse_capture_verdict(v: Option<String>) -> Option<CaptureVerdict> {
+    let v = v?;
+    let mut c = CaptureVerdict { verdict: String::new(), tag: String::new(), age_s: 0, bound_s: 1800, probe: String::new() };
+    for part in v.split(',') {
+        if let Some((k, val)) = part.split_once('=') {
+            let val = val.trim();
+            match k.trim() {
+                "verdict" => c.verdict = val.to_string(),
+                "tag" => c.tag = val.to_string(),
+                "age_s" => c.age_s = val.parse().unwrap_or(0),
+                "bound_s" => c.bound_s = val.parse().unwrap_or(1800),
+                "probe" => c.probe = val.to_string(),
+                _ => {}
+            }
+        }
+    }
+    if c.verdict.is_empty() || c.tag.is_empty() { None } else { Some(c) }
+}
+
+/// The plan's capture-verdict line (v1.9.10): the cached
+/// verdict, the tag, and its age against the bound. An
+/// "accounted" verdict inside its bound reads as accounted
+/// — consumers read the cache and do not re-diagnose
+/// the capture. An accounted verdict past its bound, or an
+/// "expired" verdict, names the turn: the capture has
+/// outlived the class that excused it, so it is a new
+/// incident and its spawner is named. "unknown" stands
+/// plain: diagnose once, then cache.
+pub fn capture_verdict_line(c: Option<&CaptureVerdict>) -> String {
+    match c {
+        None => "unavailable: no cached verdict \u{2014} diagnose the first capture of a tag once, cache the verdict, and read the cache thereafter; a registered bounded capture is a known class, not a fresh incident per wake".to_string(),
+        Some(c) => {
+            if c.verdict == "accounted" && c.age_s <= c.bound_s {
+                format!("{}: accounted (age {}s of {}s bound, via {}) \u{2014} read the cached verdict; do not re-diagnose this capture", c.tag, c.age_s, c.bound_s, c.probe)
+            } else if c.verdict == "accounted" || c.verdict == "expired" {
+                format!("{}: EXPIRED (age {}s past the {}s bound, via {}) \u{2014} the capture has outlived its bound; treat it as a new incident and name its spawner", c.tag, c.age_s, c.bound_s, c.probe)
+            } else {
+                format!("{}: {} (age {}s of {}s bound, via {}) \u{2014} no verdict stands for this tag; diagnose once and cache the verdict", c.tag, c.verdict, c.age_s, c.bound_s, c.probe)
+            }
+        }
+    }
+}
+
 /// A volume as the probe measures it: the filesystem under a
 /// named root, in bytes. The gate judges THIS volume — not a
 /// quota remembered from another machine.
@@ -554,6 +631,10 @@ pub struct GateInputs {
     /// the caller from its config record (`scheduler load`);
     /// None when no census has been cached.
     pub scheduler_load: Option<SchedulerLoad>,
+    /// The cached bounded-capture verdict (v1.9.10), read by
+    /// the caller from its config record (`capture verdict`);
+    /// None when no verdict has been cached.
+    pub capture_verdict: Option<CaptureVerdict>,
 }
 
 /// The gate's verdict, with its reasons kept as text: which lens
@@ -1131,6 +1212,10 @@ pub struct PlanData {
     /// scheduler_load_line) \u{2014} the census, its age, and
     /// the gate's word, with its named action at AMBER/RED.
     pub scheduler_load: String,
+    /// v1.9.10: the bounded-capture verdict line (see
+    /// capture_verdict_line) — the tag, its verdict,
+    /// and its age against the 1,800 s bound.
+    pub capture_verdict: String,
     /// v1.9.7: the growth-spike line (see
     /// growth_spike_line) \u{2014} the spike, its size, and
     /// its multiple, or the no-spike statement.
@@ -1325,6 +1410,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
     let hub_health = hub_health_line(gate.hub_health.as_ref(), current.day);
     let egress_health = egress_health_line(gate.egress_health.as_ref(), current.day);
     let scheduler_load = scheduler_load_line(gate.scheduler_load.as_ref(), &gate.config, current.day);
+    let capture_verdict = capture_verdict_line(gate.capture_verdict.as_ref());
     let growth_spike = growth_spike_line(&forecast);
 
     PlanData {
@@ -1350,6 +1436,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         hub_health,
         egress_health,
         scheduler_load,
+        capture_verdict,
         growth_spike,
         ram_available_mb: host.0,
         load1: host.1,
@@ -1464,6 +1551,7 @@ pub fn render(plan: &PlanData) -> String {
     out.push_str(&format!("  hub health: {}\n", plan.hub_health));
     out.push_str(&format!("  egress health: {}\n", plan.egress_health));
     out.push_str(&format!("  scheduler load: {}\n", plan.scheduler_load));
+    out.push_str(&format!("  capture verdict: {}\n", plan.capture_verdict));
     out.push_str(&format!("  growth spike: {}\n", plan.growth_spike));
     if !plan.red_remediation.is_empty() {
         out.push_str(&format!("  red remediation: {}\n", plan.red_remediation.join("; ")));
@@ -1513,7 +1601,7 @@ mod tests {
     /// lens only (no volume supplied in most unit fixtures), file
     /// lens at the standard counts.
     fn gin() -> GateInputs {
-        GateInputs { volume: None, files_root: "/staging".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None }
+        GateInputs { volume: None, files_root: "/staging".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None }
     }
     /// The old world's configuration: the quota lens on at the
     /// VM's 95/102 GB ceiling. Every pre-v1.0.2 gate expectation is
@@ -1521,7 +1609,7 @@ mod tests {
     fn gin_quota() -> GateInputs {
         let mut config = GateConfig::default();
         config.quota_on = true;
-        GateInputs { volume: None, files_root: "/staging".to_string(), config, roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None }
+        GateInputs { volume: None, files_root: "/staging".to_string(), config, roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None }
     }
     fn vol(root: &str, total: u64, used: u64, free: u64) -> Volume {
         Volume { root: root.to_string(), total_bytes: total, used_bytes: used, free_bytes: free }
@@ -1669,7 +1757,7 @@ mod tests {
         // same numbers are what they are: a healthy volume.
         let gib = 1_073_741_824u64;
         let v = vol("/", 3_586 * gib, 754 * gib, 2_700 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None };
+        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None };
         let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &obs(1, 808.96, "GREEN", 6), &[], (0.0, 0.0), &g);
         assert_eq!(p.byte_gate, "GREEN");
         assert_eq!(p.disk_gate, "GREEN");
@@ -1854,7 +1942,7 @@ mod tests {
         // horizon, so no crossing at all.
         let gib = 1_073_741_824u64;
         let v = vol("/", 3_586 * gib, 754 * gib, 2_700 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None };
+        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None };
         let hist = vec![obs(1, 809.07, "GREEN", 6), obs(2, 809.13, "GREEN", 6)];
         let cur = obs(2, 809.13, "GREEN", 6);
         let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &cur, &hist, (0.0, 0.0), &g);
@@ -1878,7 +1966,7 @@ mod tests {
         let gib = 1_073_741_824u64;
         let total = 100 * gib;
         let v = vol("/data", total, 88 * gib, 12 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/data".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None };
+        let g = GateInputs { volume: Some(v), files_root: "/data".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None };
         let hist = vec![obs(1, 85.0, "AMBER", 10), obs(2, 90.0, "AMBER", 10)];
         let f = forecast_gate(&hist, &g.config, Some(total));
         assert!(f.available);
@@ -2215,6 +2303,52 @@ mod tests {
         assert!(out.contains(&format!("egress health: {}", p.egress_health)), "render:\n{out}");
         let p2 = compute(&[], &cur, &[], (1024.0, 0.5), &gin());
         assert!(p2.egress_health.contains("no cached verdict"), "{:?}", p2.egress_health);
+    }
+
+    // v1.9.10: bounded-capture verdict cache.
+    #[test]
+    fn capture_verdict_parse_full_and_absent() {
+        let c = parse_capture_verdict(Some("verdict=accounted, tag=nf-run-b416, age_s=357, bound_s=1800, probe=lumora-lane-d".to_string())).unwrap();
+        assert_eq!(c.verdict, "accounted");
+        assert_eq!(c.tag, "nf-run-b416");
+        assert_eq!(c.age_s, 357);
+        assert_eq!(c.bound_s, 1800);
+        assert_eq!(c.probe, "lumora-lane-d");
+        assert!(parse_capture_verdict(None).is_none());
+        assert!(parse_capture_verdict(Some("tag=nf-run-b416, age_s=357".to_string())).is_none(), "no verdict -> no cached verdict, never invented");
+        assert!(parse_capture_verdict(Some("verdict=accounted, age_s=357".to_string())).is_none(), "no tag -> no cached verdict, never invented");
+        let d = parse_capture_verdict(Some("verdict=accounted, tag=nf-run-b1".to_string())).unwrap();
+        assert_eq!(d.bound_s, 1800, "the bound defaults to the 1,800 s survivor cap");
+    }
+
+    #[test]
+    fn capture_verdict_accounted_inside_bound_reads_the_cache() {
+        let c = CaptureVerdict { verdict: "accounted".to_string(), tag: "nf-run-b416".to_string(), age_s: 357, bound_s: 1800, probe: "lumora-lane-d".to_string() };
+        let line = capture_verdict_line(Some(&c));
+        assert!(line.contains("accounted"), "{line}");
+        assert!(line.contains("do not re-diagnose"), "{line}");
+    }
+
+    #[test]
+    fn capture_verdict_past_bound_expires() {
+        let c = CaptureVerdict { verdict: "accounted".to_string(), tag: "nf-run-b416".to_string(), age_s: 1900, bound_s: 1800, probe: "lumora-lane-d".to_string() };
+        assert!(capture_verdict_line(Some(&c)).contains("EXPIRED"));
+        let e = CaptureVerdict { verdict: "expired".to_string(), ..c.clone() };
+        assert!(capture_verdict_line(Some(&e)).contains("EXPIRED"));
+        assert!(capture_verdict_line(None).contains("no cached verdict"));
+    }
+
+    #[test]
+    fn capture_verdict_plan_carries_the_line() {
+        let mut g = gin();
+        g.capture_verdict = Some(CaptureVerdict { verdict: "accounted".to_string(), tag: "nf-run-b416".to_string(), age_s: 357, bound_s: 1800, probe: "lumora-lane-d".to_string() });
+        let cur = DiskObs { day: 0, used_gb: 10.0, level: "GREEN".to_string(), files: 10, top: Vec::new() };
+        let p = compute(&[], &cur, &[], (1024.0, 0.5), &g);
+        assert!(p.capture_verdict.contains("accounted"), "{:?}", p.capture_verdict);
+        let out = render(&p);
+        assert!(out.contains(&format!("capture verdict: {}", p.capture_verdict)), "render:\n{out}");
+        let p2 = compute(&[], &cur, &[], (1024.0, 0.5), &gin());
+        assert!(p2.capture_verdict.contains("no cached verdict"), "{:?}", p2.capture_verdict);
     }
 
     // v1.9.7: forecast growth-spike detection.

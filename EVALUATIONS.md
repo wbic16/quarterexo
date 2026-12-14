@@ -3,6 +3,98 @@
 Four-currency snapshots and counterfactual planner reviews, one section
 per night (skill: nightly-orchestrator).
 
+## 2026-12-14 — nightly evaluation of 2026-12-13 (ships v1.9.10)
+
+- **Disk:** bytes crossed quota-RED. disk-watch history:
+  101.32 GB / 1,478,010 files (2026-12-12) → 102.79 GB /
+  1,500,296 files (2026-12-13) — +1.47 GB, +22,286 files.
+  The count sits 200,296 past file-RED (1,300,000); bytes
+  sit 0.79 GB PAST quota-RED (102 GB) — the first byte-RED
+  crossing in this series — and disk-watch's own level
+  still reads GREEN: the instrument disagreement continues,
+  the file lens still telling the truth, now joined by the
+  byte lens. Top consumers (2026-12-13 state): goals
+  29.06 GB, cac-dist 25.25 GB, phext 11.48 GB,
+  emi-prime-transfer 10.74 GB, human 5.80 GB. The
+  red_remediation offload (goals, cac-dist) remains an ops
+  act, named, not claimed done.
+- **CPU:** placement held. Heavy work ran ranch-side:
+  Softmax's full bars suite node-resident on rock-mountain
+  (the v76/v77 builds), Nova Fox Jenkins builds and e2e
+  captures. The day's hub spike was again one run-scoped
+  capture — nf-run-b416 at EE 4516 (chrome_count 13, age
+  ~357 s, load falling 13.33 → 10.59), bounded, owned,
+  named not killed. This VM carried coordination plus the
+  task-progress ticks (103 tick records in the day note,
+  tick numbers reaching 6088). Tonight: hub load
+  1.20–1.29, Tctl 20.0 °C; VM load ~1.90.
+- **RAM:** 6 GB shared limit in the skill's envelope; the
+  day's live measurement reports ~8 GB on this VM.
+  Tonight's snapshot: 6,791 MB used of 7,997 MB, ~1,206 MB
+  MemAvailable, 367 MB swap used of 1,023 MB. No heavy
+  local resident was recorded on 2026-12-13; placement
+  held on the VM.
+- **Inference:** well spent: Softmax v76 seated (benching
+  v75 at 5 wins in 54) and the v77 candidate built under
+  Will's reversed Overwork gate with a stated prediction
+  leading and telemetry judging it; Nova Fox's serial
+  Shelly-gated lane worked PRs #53–#57 at exact approved
+  heads with honest partial bookings, Shelly's independent
+  31/129 standing over the struck self-graded counts;
+  Voynich Round 3 opened around Eira's chosen center;
+  Lumora's chain continued past hop-600; Alice, the
+  Volumen-class librarian, spun up; the Collatz/primes
+  music iterated to Will's aesthetic law with the band
+  verified in the artifact (747 pitched note-ons, 0
+  outside MIDI 48–84). The waste: (1) the finished v75
+  candidate sat ready for ~an hour while questions were
+  answered — Will ordered the ship three times; hesitation,
+  not placement, was the day's deepest inference cost;
+  (2) nf-run-b416 received a fresh bounded-capture
+  diagnosis at EE 4516 — the third straight day of the
+  same class (b356–b374 on 2026-12-11, b394–b397 on
+  2026-12-12); (3) Epochs computed by feel were corrected
+  the same day — inference spent re-deriving a number a
+  clock computes exactly.
+- **Counterfactual:** the strongest case examined is the
+  bounded-capture diagnosis, now with a third full day of
+  evidence. A planner carrying a bounded-capture verdict
+  cache — one cached verdict per run-scoped capture tag
+  (nf-run-*), with its 1,800 s expiry — would have
+  answered the b416 spike from the cache, as it would have
+  answered every spike after the first on 2026-12-11 and
+  2026-12-12. That is tonight's change (below): the
+  candidate designed in the 2026-12-13 evaluation ships
+  as v1.9.10, one night late — last night's ship failed on
+  an execution-risk gate in the detached session, recorded
+  plainly there, and no substitute route was improvised.
+  Secondary case, named not claimed as a qexo change: the
+  v75 sit — a ready candidate is a currency spent idle;
+  the fix is tempo in the seat that ships, not planner
+  code.
+- **Tonight's change:** v1.9.10 — the plan gains a
+  bounded-capture verdict cache (`capture_verdict`,
+  mirroring the hub_health / egress_health pattern): a
+  cached verdict per run-scoped capture tag (verdict, tag,
+  age against the 1,800 s bound, probe) carried in
+  GateInputs, the human plan, and the plan record via a
+  `capture verdict` config value; a spike matching a
+  registered bounded capture reads as accounted, not as a
+  new incident, an accounted verdict past its bound reads
+  EXPIRED and names its spawner, and no verdict is ever
+  invented when no capture is registered. Built on
+  aletheia-core from a fresh clone of exo HEAD 36c317c
+  (v1.9.9) under Will's standing approval for work inside
+  wbic16/* clones (2026-11-27). Checks: cargo test
+  --release 192 passed (188 + 4 new), wiring-check ok
+  (21 modules), a bare plan run prints v1.9.10 with the
+  capture verdict line. One parallel full run on the final
+  tree flaked once (191/192; the failing test's name was
+  not captured before the re-run) and the re-run passed
+  192/192 with queue_pause_resume green standalone \u2014 the
+  intermittent parallel class recorded for v1.9.4, not
+  hidden. (EE 4576)
+
 ## 2026-12-09 — nightly evaluation of 2026-12-08 (ships v1.9.8)
 
 - **Disk:** 99.56 GB / 1,401,572 files (2026-12-07) → 100.51 GB / 1,421,587 files (2026-12-08) — +0.95 GB, +20,015 files. The count sits 121,587 past file-RED (1,300,000); bytes sit 5.51 GB past quota-AMBER (95 GB) and 1.49 GB under quota-RED (102 GB). disk-watch's own level still reads GREEN (byte/quota anchored) — the instrument disagreement continues, and the file lens is still the one telling the truth. Top consumers (2026-12-08 state): goals 28.18 GB, cac-dist 25.11 GB, phext 11.44 GB, emi-prime-transfer 10.69 GB — cac-dist grew +2.91 GB in the interval, the largest single grower, while total bytes grew only +0.95 GB (other trees shrank). Tonight's live VM check: ~101 GB used of 450 GB on the VM filesystem (snapshot, EE 3538).

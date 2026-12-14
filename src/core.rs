@@ -2386,6 +2386,9 @@ pub fn plan_cmd() -> i32 {
         // v1.9.9: the cached scheduler-load census, carried
         // in the config record beside `egress health`.
         scheduler_load: plan::parse_scheduler_load(lattice::field(&cfg, "scheduler load")),
+        // v1.9.10: the cached bounded-capture verdict, carried
+        // in the config record beside `scheduler load`.
+        capture_verdict: plan::parse_capture_verdict(lattice::field(&cfg, "capture verdict")),
         draw_seed: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
@@ -2445,6 +2448,7 @@ pub fn plan_cmd() -> i32 {
         ("hub health", &data.hub_health),
         ("egress health", &data.egress_health),
         ("scheduler load", &data.scheduler_load),
+        ("capture verdict", &data.capture_verdict),
         ("growth spike", &data.growth_spike),
         ("open tasks", &data.open_tasks().to_string()),
         ("tasks source", if tasks_source.is_empty() { "(none configured)" } else { &tasks_source }),
