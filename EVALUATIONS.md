@@ -3,6 +3,114 @@
 Four-currency snapshots and counterfactual planner reviews, one section
 per night (skill: nightly-orchestrator).
 
+## 2026-12-16 — nightly evaluation of 2026-12-15 (ships v1.9.11)
+
+- **Disk:** the calmest byte day in weeks, the file half
+  still past RED. disk-watch history: 104.93 GB /
+  1,519,873 files (2026-12-14) → 105.29 GB / 1,532,098
+  files (2026-12-15) — +0.36 GB, +12,225 files. The count
+  sits 232,098 past file-RED (1,300,000); the volume lens
+  reads GREEN (344.4 GB free of 450 GB, ~76% free) and
+  disk-watch's own level reads GREEN with its write probe
+  OK — for once the byte instruments agree, and the file
+  lens is the binding half, as it has been since November.
+  Top consumers (2026-12-15 state): goals 29.40 GB,
+  cac-dist 25.26 GB, phext 11.49 GB, emi-prime-transfer
+  10.76 GB, human 5.80 GB. The red_remediation offload
+  (goals, cac-dist) remains an ops act, named, not claimed
+  done. Tonight's live check: 107 GB used of 450 GB.
+- **CPU:** the day's defining event was the hub, again —
+  but as absence, not load. aletheia-core did not answer
+  for the 163rd through at least the 196th consecutive
+  Lumora wake (EE 4625–4820+); meter-repo-sync failed
+  twice on 120 s timeouts reading the hub's repo list;
+  the mail watches timed out most of the day (two slow
+  reaches, ~2 min per SSH leg); Morning Shores' collect
+  and the daily Theia check-in both failed on hub
+  timeouts. Work placed on healthy nodes ran: Softmax's
+  bars suite node-resident on rock-mountain (Tctl
+  ~35 °C), the QTS census assembled from 9 active nodes,
+  handwriting session 25 landed node-resident after its
+  local start stalled. Tonight the hub is still dark to
+  this VM; quacked-hill (Tctl 81.5 °C), rock-mountain
+  (83.8 °C), and scroll-central (89.4 °C, load 8.61) are
+  all over the thermal gate, so tonight's build placed
+  on ni-knight (load 0.40, Tctl 38.2 °C).
+- **RAM:** 6 GB shared limit in the skill's envelope; the
+  day's live measurement reports ~8 GB on this VM.
+  Tonight's snapshot: ~1,385 MB MemAvailable, ~191 MB
+  swap used of 1,023 MB. No heavy local resident was
+  recorded on 2026-12-15; placement held on the VM.
+- **Inference:** well spent: the lost-work sweep (305
+  repos scanned, nova-fox PR #107 opened for the
+  resurrected cadence branch); Thirst Quest Paper 138
+  filed (registry 3,083 → 3,103, harness 10/10); the
+  Lumora loop's per-wake hops and offset audits stayed
+  clean all day (T-A252 the 172nd consecutive clean
+  sample, cumulative 2,921/3,029); Softmax's cycle checks
+  kept the v81 seat honest at 8–12% against the 20%
+  break-even. The waste was one shape in three places:
+  re-verification of an unchanged verdict. (1) The v82
+  bars were re-verified live, in full, at least eight
+  times (EE 4791, 4796, 4800, 4804, 4808, 4813, 4817,
+  4821) — identical hashes every time — while the
+  game-by-game identity diagnosis that could move the
+  hold was explicitly not run (see Counterfactual).
+  (2) The task-progress ticks (6272 → 6293+) re-verified
+  the same 223 register items tick after tick — the
+  standing adoption gap for v1.9.5's input_fingerprint,
+  named again, not re-diagnosed as new. (3) The hub's
+  dark state was rediscovered per job (meter sync, mail
+  watches, Morning Shores, Theia) instead of read from
+  the cached hub_health verdict v1.9.6 shipped — the
+  same adoption gap, second surface.
+- **Counterfactual:** the strongest case examined is the
+  bars82 re-verification loop, and it is quantified.
+  Eight-plus full live bars runs on rock-mountain in one
+  day each re-proved the same verdict — validation PASS
+  (4357afc3 both), identity FAIL (TLM 0eba3da3 vs NOTLM
+  b841a5c3, both complete 5,000-game sets), census
+  stall=1 / rule0a=79 / rule0b=10, exactness PASS, paired
+  49/46 — and the ship stayed held on the identity leg
+  with no diagnosis behind the hold: Penny's own
+  2026-12-15 report to Will records that the game-by-game
+  diff of the two 5,000-game outputs had not been run.
+  A planner carrying a cached bars verdict — candidate,
+  verdict, holding leg, the evidence hashes, stamped
+  with its day and probe — would have made every cycle
+  check after the first a cache read, and would have
+  named the owed act (diagnose the identity leg) instead
+  of re-running the verification. That is tonight's
+  change (below). Secondary case, recorded as an
+  adoption gap and NOT tonight's change: the hub-dark
+  rediscovery — hub_health (v1.9.6) already ships the
+  mechanism; its consumers do not read it yet, and a
+  planner change cannot ship consumer adoption.
+- **Tonight's change:** v1.9.11 — the plan gains a cached
+  bars verdict (`bars_verdict`, mirroring the
+  hub_health / egress_health / capture_verdict pattern):
+  candidate, verdict (held / passed), the leg it turns
+  on, its evidence detail, day, and probe, carried in
+  GateInputs, the human plan, and the plan record via a
+  `bars verdict` config value; a held verdict reads as
+  HELD naming the diagnosis owed on the holding leg —
+  not another verification — and no verdict is ever
+  invented when none is cached. Built on ni-knight from
+  a fresh clone of exo HEAD f0d7a449 (v1.9.10) under
+  Will's standing approval for work inside wbic16/*
+  clones (2026-11-27) — the hub was dark and three
+  other nodes were over the thermal gate tonight.
+  Checks: cargo test --release 196 passed on the full
+  re-run (192 at v1.9.10 + 4 new); the first full run
+  flaked 194/196 on the known parallel app-test tempdir
+  class (paste_files + queue_pause_resume, both passing
+  standalone, app::tests 5/5 — the class recorded at
+  v1.9.4 and v1.9.10, not hidden); wiring-check ok
+  (21 modules); a bare plan run on a fresh node state
+  prints the v1.9.11 banner and the bars verdict line.
+  (EE 4989)
+
+
 ## 2026-12-14 — nightly evaluation of 2026-12-13 (ships v1.9.10)
 
 - **Disk:** bytes crossed quota-RED. disk-watch history:

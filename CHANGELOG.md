@@ -1,3 +1,53 @@
+## v1.9.11 — 2026-12-16 (the bars gain a cached verdict)
+
+Motivating finding — the 2026-12-15 evaluation of
+2026-12-15 (EVALUATIONS.md, 2026-12-16 section): the
+Softmax v82 candidate's bars were re-verified live, in
+full, at least eight times in one day (EE 4791, 4796,
+4800, 4804, 4808, 4813, 4817, 4821) — the identical
+verdict every time (validation PASS; identity FAIL, TLM
+0eba3da3 vs NOTLM b841a5c3 on complete 5,000-game sets;
+census stall=1, rule0a=79, rule0b=10; exactness PASS;
+paired 49/46), the ship held solely on the identity
+leg, while the one act that could move the hold — the
+game-by-game diagnosis of the two identity sets — had
+not been run. hub_health (v1.9.6) caches the hub's
+verdict, egress_health (v1.9.8) the path's,
+capture_verdict (v1.9.10) a capture's; a bars verdict
+had no cache, so its cost was paid per cycle and its
+owed diagnosis stayed unnamed.
+
+What v1.9.11 does (one change: the bars-verdict cache):
+
+- New `BarsVerdict` value in plan.rs: the verdict word
+  ("held" / "passed"), the candidate, the leg the
+  verdict turns on, the evidence detail (one line,
+  semicolon-separated — the config value is
+  comma-separated), the epoch day the bars were run,
+  and the probe that produced the verdict.
+  `parse_bars_verdict` reads the `bars verdict` config
+  value (comma-separated key=value, the parse_hub_health
+  discipline): a record with no verdict or no candidate
+  parses to None — no cached verdict, never invented.
+- `bars_verdict_line` renders the plan's bars line: a
+  held verdict reads HELD on its leg — read the cached
+  verdict, do not re-run the bars per cycle; the owed
+  act is the diagnosis of the holding leg, not another
+  verification. A passed verdict stands plain. No
+  verdict degrades to "unavailable" with the
+  run-once-cache-thereafter instruction.
+- The verdict is carried in GateInputs, the human plan
+  ("bars verdict:" beside "capture verdict:"), and the
+  plan record via a `bars verdict` config value,
+  exactly as capture_verdict rode in v1.9.10.
+- Tests: parse full/absent/no-verdict/no-candidate;
+  the real 2026-12-15 v82 verdict reads the cache and
+  names the identity diagnosis; passed stands plain;
+  the plan carries and renders the line. Cargo 1.9.10
+  → 1.9.11; VERSION v1.9.11 (PLAN_VERSION follows
+  Cargo).
+
+
 ## v1.9.10 — 2026-12-14 (the bounded capture gains a cached verdict)
 
 Motivating finding — the nightly evaluations of 2026-12-11,

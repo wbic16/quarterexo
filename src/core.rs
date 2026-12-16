@@ -2389,6 +2389,9 @@ pub fn plan_cmd() -> i32 {
         // v1.9.10: the cached bounded-capture verdict, carried
         // in the config record beside `scheduler load`.
         capture_verdict: plan::parse_capture_verdict(lattice::field(&cfg, "capture verdict")),
+        // v1.9.11: the cached bars verdict, carried in the
+        // config record beside `capture verdict`.
+        bars_verdict: plan::parse_bars_verdict(lattice::field(&cfg, "bars verdict")),
         draw_seed: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
@@ -2449,6 +2452,7 @@ pub fn plan_cmd() -> i32 {
         ("egress health", &data.egress_health),
         ("scheduler load", &data.scheduler_load),
         ("capture verdict", &data.capture_verdict),
+        ("bars verdict", &data.bars_verdict),
         ("growth spike", &data.growth_spike),
         ("open tasks", &data.open_tasks().to_string()),
         ("tasks source", if tasks_source.is_empty() { "(none configured)" } else { &tasks_source }),

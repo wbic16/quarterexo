@@ -472,6 +472,96 @@ pub fn capture_verdict_line(c: Option<&CaptureVerdict>) -> String {
     }
 }
 
+/// A cached bars verdict (v1.9.11): the last full bars run's
+/// outcome for one candidate (the Softmax ship bars: validation,
+/// identity, census, exactness, paired), kept as a value so
+/// every cycle check reads the same stamped verdict instead of
+/// re-running the suite. On 2026-12-15 the v82 candidate's bars
+/// were re-verified live on rock-mountain at EE 4791, 4796,
+/// 4800, 4804, 4808, 4813, 4817, and 4821 — the identical
+/// verdict every time (validation PASS; identity FAIL, TLM
+/// 0eba3da3 vs NOTLM b841a5c3 on complete 5,000-game sets;
+/// census stall=1, rule0a=79, rule0b=10; exactness PASS; paired
+/// 49/46), the ship held solely on the identity leg — while
+/// the one act that could move the hold, the game-by-game
+/// diagnosis of the two identity sets, had not been run.
+/// hub_health (v1.9.6) caches the hub's verdict, egress_health
+/// (v1.9.8) the path's, capture_verdict (v1.9.10) a capture's;
+/// a bars verdict had no cache, so its cost was paid per cycle
+/// and its owed diagnosis stayed unnamed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarsVerdict {
+    /// The verdict word: "held" or "passed".
+    pub verdict: String,
+    /// The candidate the bars judged (e.g. "emise-cac-v82").
+    pub candidate: String,
+    /// The leg the verdict turns on (e.g. "identity" — the
+    /// holding leg when held, the last leg cleared when passed).
+    pub leg: String,
+    /// The verdict's evidence in one line, semicolon-separated
+    /// (the config value is comma-separated, so the detail
+    /// carries no commas), e.g. "validation PASS; identity
+    /// FAIL tlm=0eba3da3 notlm=b841a5c3 complete-5000;
+    /// census stall=1 rule0a=79 rule0b=10; exactness PASS;
+    /// paired 49/46".
+    pub detail: String,
+    /// Epoch day the bars were run.
+    pub day: i64,
+    /// The node / route that produced the verdict.
+    pub probe: String,
+}
+
+/// Parse a `bars verdict` config value (v1.9.11):
+/// comma-separated `key=value` pairs, e.g. "verdict=held,
+/// candidate=emise-cac-v82, leg=identity, detail=validation
+/// PASS; identity FAIL tlm=0eba3da3 notlm=b841a5c3, day=20797,
+/// probe=rock-mountain". A record with no verdict or no
+/// candidate parses to None — no cached verdict, never
+/// invented (the parse_hub_health discipline, v1.9.6).
+pub fn parse_bars_verdict(v: Option<String>) -> Option<BarsVerdict> {
+    let v = v?;
+    let mut b = BarsVerdict { verdict: String::new(), candidate: String::new(), leg: String::new(), detail: String::new(), day: 0, probe: String::new() };
+    for part in v.split(',') {
+        if let Some((k, val)) = part.split_once('=') {
+            let val = val.trim();
+            match k.trim() {
+                "verdict" => b.verdict = val.to_string(),
+                "candidate" => b.candidate = val.to_string(),
+                "leg" => b.leg = val.to_string(),
+                "detail" => b.detail = val.to_string(),
+                "day" => b.day = val.parse().unwrap_or(0),
+                "probe" => b.probe = val.to_string(),
+                _ => {}
+            }
+        }
+    }
+    if b.verdict.is_empty() || b.candidate.is_empty() { None } else { Some(b) }
+}
+
+/// The plan's bars-verdict line (v1.9.11): the cached verdict,
+/// its age, and the act it names. A "held" verdict reads as
+/// held — consumers read the cache and do not re-run the
+/// bars per cycle; the owed act is the diagnosis of the
+/// holding leg, not another verification of the same bars.
+/// A "passed" verdict stands plain. No cached verdict
+/// degrades to "unavailable" with the run-once-cache-thereafter
+/// instruction (the hub/egress discipline).
+pub fn bars_verdict_line(b: Option<&BarsVerdict>, today: i64) -> String {
+    match b {
+        None => "unavailable: no cached verdict — run the bars once, cache the verdict, and read the cache thereafter; an unchanged bars verdict re-run per cycle is inference and compute spent re-proving a verdict that has not moved".to_string(),
+        Some(b) => {
+            let age = today - b.day;
+            if b.verdict == "held" {
+                format!("{}: HELD on the {} leg (checked day {}, age {}d, via {}) — {} — read the cached verdict; do not re-run the bars per cycle: the owed act is the diagnosis of the {} leg, not another verification", b.candidate, b.leg, b.day, age, b.probe, b.detail, b.leg)
+            } else if b.verdict == "passed" {
+                format!("{}: passed (checked day {}, age {}d, via {}) — {}", b.candidate, b.day, age, b.probe, b.detail)
+            } else {
+                format!("{}: {} on the {} leg (checked day {}, age {}d, via {}) — {} — no verdict stands for this candidate; run the bars once and cache the verdict", b.candidate, b.verdict, b.leg, b.day, age, b.probe, b.detail)
+            }
+        }
+    }
+}
+
 /// A volume as the probe measures it: the filesystem under a
 /// named root, in bytes. The gate judges THIS volume — not a
 /// quota remembered from another machine.
@@ -635,6 +725,10 @@ pub struct GateInputs {
     /// the caller from its config record (`capture verdict`);
     /// None when no verdict has been cached.
     pub capture_verdict: Option<CaptureVerdict>,
+    /// The cached bars verdict (v1.9.11), read by the
+    /// caller from its config record (`bars verdict`); None
+    /// when no verdict has been cached.
+    pub bars_verdict: Option<BarsVerdict>,
 }
 
 /// The gate's verdict, with its reasons kept as text: which lens
@@ -1216,6 +1310,10 @@ pub struct PlanData {
     /// capture_verdict_line) — the tag, its verdict,
     /// and its age against the 1,800 s bound.
     pub capture_verdict: String,
+    /// v1.9.11: the cached bars verdict line (see
+    /// bars_verdict_line) — the candidate, its verdict,
+    /// the leg it turns on, and the diagnosis it names.
+    pub bars_verdict: String,
     /// v1.9.7: the growth-spike line (see
     /// growth_spike_line) \u{2014} the spike, its size, and
     /// its multiple, or the no-spike statement.
@@ -1411,6 +1509,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
     let egress_health = egress_health_line(gate.egress_health.as_ref(), current.day);
     let scheduler_load = scheduler_load_line(gate.scheduler_load.as_ref(), &gate.config, current.day);
     let capture_verdict = capture_verdict_line(gate.capture_verdict.as_ref());
+    let bars_verdict = bars_verdict_line(gate.bars_verdict.as_ref(), current.day);
     let growth_spike = growth_spike_line(&forecast);
 
     PlanData {
@@ -1437,6 +1536,7 @@ pub fn compute(tasks: &[TaskInput], current: &DiskObs, history: &[DiskObs], host
         egress_health,
         scheduler_load,
         capture_verdict,
+        bars_verdict,
         growth_spike,
         ram_available_mb: host.0,
         load1: host.1,
@@ -1552,6 +1652,7 @@ pub fn render(plan: &PlanData) -> String {
     out.push_str(&format!("  egress health: {}\n", plan.egress_health));
     out.push_str(&format!("  scheduler load: {}\n", plan.scheduler_load));
     out.push_str(&format!("  capture verdict: {}\n", plan.capture_verdict));
+    out.push_str(&format!("  bars verdict: {}\n", plan.bars_verdict));
     out.push_str(&format!("  growth spike: {}\n", plan.growth_spike));
     if !plan.red_remediation.is_empty() {
         out.push_str(&format!("  red remediation: {}\n", plan.red_remediation.join("; ")));
@@ -1601,7 +1702,7 @@ mod tests {
     /// lens only (no volume supplied in most unit fixtures), file
     /// lens at the standard counts.
     fn gin() -> GateInputs {
-        GateInputs { volume: None, files_root: "/staging".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None }
+        GateInputs { volume: None, files_root: "/staging".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None, bars_verdict: None }
     }
     /// The old world's configuration: the quota lens on at the
     /// VM's 95/102 GB ceiling. Every pre-v1.0.2 gate expectation is
@@ -1609,7 +1710,7 @@ mod tests {
     fn gin_quota() -> GateInputs {
         let mut config = GateConfig::default();
         config.quota_on = true;
-        GateInputs { volume: None, files_root: "/staging".to_string(), config, roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None }
+        GateInputs { volume: None, files_root: "/staging".to_string(), config, roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string(), "scroll-central".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None, bars_verdict: None }
     }
     fn vol(root: &str, total: u64, used: u64, free: u64) -> Volume {
         Volume { root: root.to_string(), total_bytes: total, used_bytes: used, free_bytes: free }
@@ -1757,7 +1858,7 @@ mod tests {
         // same numbers are what they are: a healthy volume.
         let gib = 1_073_741_824u64;
         let v = vol("/", 3_586 * gib, 754 * gib, 2_700 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None };
+        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None, bars_verdict: None };
         let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &obs(1, 808.96, "GREEN", 6), &[], (0.0, 0.0), &g);
         assert_eq!(p.byte_gate, "GREEN");
         assert_eq!(p.disk_gate, "GREEN");
@@ -1942,7 +2043,7 @@ mod tests {
         // horizon, so no crossing at all.
         let gib = 1_073_741_824u64;
         let v = vol("/", 3_586 * gib, 754 * gib, 2_700 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None };
+        let g = GateInputs { volume: Some(v), files_root: "/var/lib/qexo".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None, bars_verdict: None };
         let hist = vec![obs(1, 809.07, "GREEN", 6), obs(2, 809.13, "GREEN", 6)];
         let cur = obs(2, 809.13, "GREEN", 6);
         let p = compute(&[task("1.1.1/1.1.1/1.1.1", "think")], &cur, &hist, (0.0, 0.0), &g);
@@ -1966,7 +2067,7 @@ mod tests {
         let gib = 1_073_741_824u64;
         let total = 100 * gib;
         let v = vol("/data", total, 88 * gib, 12 * gib);
-        let g = GateInputs { volume: Some(v), files_root: "/data".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None };
+        let g = GateInputs { volume: Some(v), files_root: "/data".to_string(), config: GateConfig::default(), roster: vec!["aletheia-core".to_string(), "rock-mountain".to_string()], draw_seed: 42, hub_health: None, egress_health: None, scheduler_load: None, capture_verdict: None, bars_verdict: None };
         let hist = vec![obs(1, 85.0, "AMBER", 10), obs(2, 90.0, "AMBER", 10)];
         let f = forecast_gate(&hist, &g.config, Some(total));
         assert!(f.available);
@@ -2349,6 +2450,56 @@ mod tests {
         assert!(out.contains(&format!("capture verdict: {}", p.capture_verdict)), "render:\n{out}");
         let p2 = compute(&[], &cur, &[], (1024.0, 0.5), &gin());
         assert!(p2.capture_verdict.contains("no cached verdict"), "{:?}", p2.capture_verdict);
+    }
+
+// v1.9.11: the bars verdict cache.
+    #[test]
+    fn bars_verdict_parse_full_and_absent() {
+        let b = parse_bars_verdict(Some("verdict=held, candidate=emise-cac-v82, leg=identity, detail=validation PASS; identity FAIL tlm=0eba3da3 notlm=b841a5c3 complete-5000; census stall=1 rule0a=79 rule0b=10; exactness PASS; paired 49/46, day=20797, probe=rock-mountain".to_string())).unwrap();
+        assert_eq!(b.verdict, "held");
+        assert_eq!(b.candidate, "emise-cac-v82");
+        assert_eq!(b.leg, "identity");
+        assert!(b.detail.contains("tlm=0eba3da3"), "{}", b.detail);
+        assert_eq!(b.day, 20797);
+        assert_eq!(b.probe, "rock-mountain");
+        assert!(parse_bars_verdict(None).is_none());
+        assert!(parse_bars_verdict(Some("candidate=emise-cac-v82, leg=identity".to_string())).is_none(), "no verdict -> no cached verdict, never invented");
+        assert!(parse_bars_verdict(Some("verdict=held, leg=identity".to_string())).is_none(), "no candidate -> no cached verdict, never invented");
+    }
+
+    #[test]
+    fn bars_verdict_held_reads_the_cache_and_names_the_diagnosis() {
+        // The real 2026-12-15 v82 verdict, re-verified identically
+        // at EE 4791-4821: the line must turn a cycle check into a
+        // cache read and name the owed diagnosis, not a re-run.
+        let b = BarsVerdict { verdict: "held".to_string(), candidate: "emise-cac-v82".to_string(), leg: "identity".to_string(), detail: "validation PASS; identity FAIL tlm=0eba3da3 notlm=b841a5c3 complete-5000; census stall=1 rule0a=79 rule0b=10; exactness PASS; paired 49/46".to_string(), day: 20797, probe: "rock-mountain".to_string() };
+        let line = bars_verdict_line(Some(&b), 20797);
+        assert!(line.contains("HELD on the identity leg"), "{line}");
+        assert!(line.contains("do not re-run the bars per cycle"), "{line}");
+        assert!(line.contains("the owed act is the diagnosis of the identity leg"), "{line}");
+        assert!(bars_verdict_line(None, 20797).contains("no cached verdict"));
+    }
+
+    #[test]
+    fn bars_verdict_passed_stands_plain() {
+        let b = BarsVerdict { verdict: "passed".to_string(), candidate: "emise-cac-v82".to_string(), leg: "paired".to_string(), detail: "validation PASS; identity PASS; census clean; exactness PASS; paired 49/46".to_string(), day: 20797, probe: "rock-mountain".to_string() };
+        let line = bars_verdict_line(Some(&b), 20798);
+        assert!(line.contains("passed"), "{line}");
+        assert!(line.contains("age 1d"), "{line}");
+        assert!(!line.contains("HELD"), "{line}");
+    }
+
+    #[test]
+    fn bars_verdict_plan_carries_the_line() {
+        let mut g = gin();
+        g.bars_verdict = Some(BarsVerdict { verdict: "held".to_string(), candidate: "emise-cac-v82".to_string(), leg: "identity".to_string(), detail: "validation PASS; identity FAIL tlm=0eba3da3 notlm=b841a5c3 complete-5000".to_string(), day: 0, probe: "rock-mountain".to_string() });
+        let cur = DiskObs { day: 0, used_gb: 10.0, level: "GREEN".to_string(), files: 10, top: Vec::new() };
+        let p = compute(&[], &cur, &[], (1024.0, 0.5), &g);
+        assert!(p.bars_verdict.contains("HELD on the identity leg"), "{:?}", p.bars_verdict);
+        let out = render(&p);
+        assert!(out.contains(&format!("bars verdict: {}", p.bars_verdict)), "render:\n{out}");
+        let p2 = compute(&[], &cur, &[], (1024.0, 0.5), &gin());
+        assert!(p2.bars_verdict.contains("no cached verdict"), "{:?}", p2.bars_verdict);
     }
 
     // v1.9.7: forecast growth-spike detection.
